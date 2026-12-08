@@ -123,3 +123,49 @@ test("nextScanDelay", () => {
   expect(nextScanDelay(20_000, 10_000)).toBe(50);
   expect(nextScanDelay(10_020, 10_000)).toBe(130);
 });
+
+/** A buffer of `rows` rows × `cols` "x" cells, every row after the first
+ *  wrapped (one huge logical line), counting cell reads. */
+function hugeLine(rows: number, cols: number) {
+  const counts = { cells: 0, lines: 0 };
+  const line = (y: number) => ({
+    isWrapped: y > 0,
+    length: cols,
+    getCell: (x: number) => {
+      counts.cells++;
+      return x < cols
+        ? { getChars: () => "x", getWidth: () => 1, isFgDefault: () => true }
+        : undefined;
+    },
+  });
+  const buf: CellSource = {
+    getLine: (y: number) => {
+      counts.lines++;
+      return y >= 0 && y < rows ? line(y) : undefined;
+    },
+  };
+  return { buf, counts };
+}
+
+test("a logical line over maxChars is marked truncated and not read in full", () => {
+  const { buf, counts } = hugeLine(1000, 100); // 100k chars
+  const lines = readLogicalLines(buf, 0, 0, 2000);
+  expect(lines).toHaveLength(1);
+  expect(lines[0].truncated).toBe(true);
+  expect(counts.cells).toBeLessThan(5000);
+});
+
+test("the walk back to a far head row is bounded", () => {
+  const { buf, counts } = hugeLine(5000, 100);
+  const lines = readLogicalLines(buf, 4990, 4995, 2000);
+  expect(lines.every((l) => l.truncated)).toBe(true);
+  expect(counts.lines).toBeLessThan(200);
+  expect(counts.cells).toBeLessThan(5000);
+});
+
+test("short lines are not truncated", () => {
+  const { buf } = hugeLine(3, 10);
+  const [line] = readLogicalLines(buf, 0, 2, 2000);
+  expect(line.truncated).toBe(false);
+  expect(line.text).toHaveLength(30);
+});

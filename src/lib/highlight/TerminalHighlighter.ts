@@ -84,7 +84,15 @@ export class TerminalHighlighter {
       term.onWriteParsed(() => this.schedule()),
       term.onScroll(() => this.schedule()),
       term.onResize(() => this.schedule()),
-      term.buffer.onBufferChange(() => this.schedule())
+      term.buffer.onBufferChange((buf) => {
+        // Entering vim/htop: drop overlays now, not after the throttled scan,
+        // so normal-buffer colours never tint the full-screen app.
+        if (buf.type === "alternate" && !this.getConfig().settings.inAltScreen) {
+          this.scanSeq++;
+          this.clearDecorations();
+        }
+        this.schedule();
+      })
     );
     this.schedule();
   }
@@ -191,38 +199,57 @@ export class TerminalHighlighter {
     if (!this.attached) return;
     const seq = ++this.scanSeq;
     const config = this.getConfig();
-    const term = this.term;
-    let buffer;
-    try {
-      buffer = term.buffer.active;
-    } catch {
-      return;
-    }
-
     const ruleSet = this.currentRuleSet(config);
-    const skip =
-      !config.settings.enabled ||
-      ruleSet.rules.length === 0 ||
-      (buffer.type === "alternate" && !config.settings.inAltScreen) ||
-      !term.rows;
-    if (skip) {
+    const lines = this.readViewport(config, ruleSet);
+    if (!lines) {
       this.clearDecorations();
       return;
     }
-
-    const first = buffer.viewportY;
-    const lines: LogicalLine[] = readLogicalLines(buffer, first, first + term.rows - 1).filter(
-      (l) => l.text.length > 0 && l.text.length <= MAX_LINE_LENGTH
-    );
 
     const misses = [...new Set(lines.map((l) => l.text).filter((t) => !this.cacheGet(t)))];
     if (misses.length > 0) {
       const results = await getMatcher().match(misses, ruleSet.rules);
       if (seq !== this.scanSeq || !this.attached) return;
-      misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
+      // A failed request (null) is not "no matches": leave those lines
+      // uncached so a later scan tries again.
+      if (results) misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
     }
 
-    this.render(lines, ruleSet, config);
+    // Output may have arrived (and scrollback been trimmed, shifting rows)
+    // or the buffer switched while the worker ran: re-read synchronously and
+    // render only from the cache, so every decoration matches what is on
+    // screen right now.
+    const nowConfig = this.getConfig();
+    const current = this.readViewport(nowConfig, this.currentRuleSet(nowConfig));
+    if (!current) {
+      this.clearDecorations();
+      return;
+    }
+    this.render(current, this.currentRuleSet(nowConfig), nowConfig);
+    if (current.some((l) => !this.spanCache.has(l.text))) this.schedule();
+  }
+
+  /** Logical lines of the viewport, or null when nothing should be highlighted. */
+  private readViewport(config: HighlighterConfig, ruleSet: RuleSet): LogicalLine[] | null {
+    const term = this.term;
+    let buffer;
+    try {
+      buffer = term.buffer.active;
+    } catch {
+      return null;
+    }
+    if (
+      !config.settings.enabled ||
+      ruleSet.rules.length === 0 ||
+      (buffer.type === "alternate" && !config.settings.inAltScreen) ||
+      !term.rows
+    ) {
+      return null;
+    }
+    const first = buffer.viewportY;
+    return readLogicalLines(buffer, first, first + term.rows - 1, MAX_LINE_LENGTH).filter(
+      (l) => !l.truncated && l.text.length > 0
+    );
   }
 
   private render(lines: LogicalLine[], ruleSet: RuleSet, config: HighlighterConfig): void {

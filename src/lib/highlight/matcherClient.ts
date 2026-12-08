@@ -1,6 +1,8 @@
-// Main-thread side of the matcher worker, with a watchdog: a request that
-// is not answered in time kills the worker and pauses the rule that was
-// running, so a catastrophic regex can never freeze the UI.
+// Main-thread side of the matcher worker, with a watchdog: if one rule runs
+// longer than the budget (the timer restarts at every rule the worker
+// announces), the worker is killed and that rule paused, so a catastrophic
+// regex can never freeze the UI. Failures resolve to `null`, never to
+// "no matches", so callers do not cache them.
 import type { MatcherRequest, MatcherResponse } from "./matcher.worker";
 import type { MatchRule, Span } from "./types";
 
@@ -9,7 +11,7 @@ const DEFAULT_TIMEOUT_MS = 250;
 interface Job {
   lines: string[];
   rules: MatchRule[];
-  resolve: (spans: Span[][]) => void;
+  resolve: (spans: Span[][] | null) => void;
   attempt: number;
 }
 
@@ -39,10 +41,10 @@ export class MatcherClient {
     return this.paused;
   }
 
-  match(lines: string[], rules: MatchRule[]): Promise<Span[][]> {
+  match(lines: string[], rules: MatchRule[]): Promise<Span[][] | null> {
     return new Promise((resolve) => {
       if (this.disposed) {
-        resolve(lines.map(() => []));
+        resolve(null);
         return;
       }
       this.queue.push({ lines, rules, resolve, attempt: 0 });
@@ -58,7 +60,7 @@ export class MatcherClient {
     const pending = this.current ? [this.current, ...this.queue] : this.queue;
     this.current = null;
     this.queue = [];
-    for (const job of pending) job.resolve(job.lines.map(() => []));
+    for (const job of pending) job.resolve(null);
   }
 
   private ensureWorker(): Worker {
@@ -90,7 +92,21 @@ export class MatcherClient {
       rules,
       lines: job.lines,
     };
-    this.ensureWorker().postMessage(msg);
+    try {
+      this.ensureWorker().postMessage(msg);
+    } catch (e) {
+      console.warn("[highlight] matcher worker unavailable:", e);
+      this.worker = null;
+      this.current = null;
+      job.resolve(null);
+      this.pump();
+      return;
+    }
+    this.armTimer();
+  }
+
+  private armTimer(): void {
+    this.clearTimer();
     this.timer = setTimeout(() => this.restart(true), this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   }
 
@@ -98,6 +114,7 @@ export class MatcherClient {
     if (!this.current || msg.reqId !== this.currentReqId) return;
     if (msg.type === "rule") {
       this.lastRule = msg.ruleId;
+      this.armTimer();
       return;
     }
     this.clearTimer();
@@ -122,7 +139,7 @@ export class MatcherClient {
       if (job.attempt === 0) {
         this.queue.unshift({ ...job, attempt: 1 });
       } else {
-        job.resolve(job.lines.map(() => []));
+        job.resolve(null);
       }
     }
     this.pump();

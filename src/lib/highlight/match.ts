@@ -27,16 +27,17 @@ function byPriority(a: MatchRule, b: MatchRule): number {
 }
 
 /**
- * Finds non-overlapping spans in one logical line. Rules run in priority
- * order (desc, then `order` asc); a match overlapping an already claimed
- * range is dropped whole. `onRule` fires before each rule runs.
+ * Finds non-overlapping spans in each line. Rules run in priority order
+ * (desc, then `order` asc) as the outer loop, so `onRule` fires once per
+ * rule per batch; a match overlapping an already claimed range on its line
+ * is dropped whole.
  */
-export function matchLine(
-  text: string,
+export function matchLines(
+  lines: string[],
   rules: MatchRule[],
   onRule?: (ruleId: string) => void
-): Span[] {
-  const claimed: Span[] = [];
+): Span[][] {
+  const claimed: Span[][] = lines.map(() => []);
   const sorted = [...rules].sort(byPriority);
 
   for (const rule of sorted) {
@@ -47,22 +48,35 @@ export function matchLine(
     } catch {
       continue; // invalid patterns match nothing
     }
-    let found = 0;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(text)) !== null) {
-      if (m[0].length === 0) {
-        re.lastIndex++;
-        continue;
+    lines.forEach((text, i) => {
+      const lineClaims = claimed[i];
+      re.lastIndex = 0;
+      let found = 0;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(text)) !== null) {
+        if (m[0].length === 0) {
+          re.lastIndex++;
+          continue;
+        }
+        const range = m.indices?.[rule.group];
+        if (!range) continue;
+        const [start, end] = range;
+        if (end <= start) continue;
+        if (lineClaims.some((c) => start < c.end && end > c.start)) continue;
+        lineClaims.push({ start, end, ruleId: rule.id });
+        if (++found >= MAX_MATCHES_PER_RULE) break;
       }
-      const range = m.indices?.[rule.group];
-      if (!range) continue;
-      const [start, end] = range;
-      if (end <= start) continue;
-      if (claimed.some((c) => start < c.end && end > c.start)) continue;
-      claimed.push({ start, end, ruleId: rule.id });
-      if (++found >= MAX_MATCHES_PER_RULE) break;
-    }
+    });
   }
 
-  return claimed.sort((a, b) => a.start - b.start);
+  return claimed.map((spans) => spans.sort((a, b) => a.start - b.start));
+}
+
+/** `matchLines` for a single line. */
+export function matchLine(
+  text: string,
+  rules: MatchRule[],
+  onRule?: (ruleId: string) => void
+): Span[] {
+  return matchLines([text], rules, onRule)[0];
 }

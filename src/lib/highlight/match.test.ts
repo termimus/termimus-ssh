@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { matchLine } from "./match";
+import { matchLine, matchLines } from "./match";
 import type { MatchRule } from "./types";
 
 const r = (id: string, source: string, over: Partial<MatchRule> = {}): MatchRule => ({
@@ -56,6 +56,16 @@ test("onRule called once per rule in order", () => {
   const seen: string[] = [];
   matchLine("abc", [r("low", "a", { priority: 10 }), r("high", "b", { priority: 90 })], (id) =>
     seen.push(id)
+  );
+  expect(seen).toEqual(["high", "low"]);
+});
+
+test("matchLines: same spans as matchLine, each rule announced once per batch", () => {
+  const rules = [r("low", "a", { priority: 10 }), r("high", "ab", { priority: 90 })];
+  const lines = ["ab a", "a", "", "xab"];
+  const seen: string[] = [];
+  expect(matchLines(lines, rules, (id) => seen.push(id))).toEqual(
+    lines.map((l) => matchLine(l, rules))
   );
   expect(seen).toEqual(["high", "low"]);
 });

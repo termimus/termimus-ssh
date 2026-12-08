@@ -20,6 +20,8 @@ export interface LogicalLine {
   text: string;
   /** `cells[i]` is the cell holding UTF-16 index `i` of `text`. */
   cells: Array<{ row: number; col: number; width: number; fgDefault: boolean }>;
+  /** Longer than `maxChars`: text is incomplete, do not highlight. */
+  truncated: boolean;
 }
 
 export interface Segment {
@@ -37,9 +39,13 @@ export function nextScanDelay(now: number, lastScanAt: number): number {
   return Math.max(FIRST_SCAN_DELAY_MS, lastScanAt + SCAN_INTERVAL_MS - now);
 }
 
-function appendRow(buf: CellSource, row: number, line: LogicalLine): void {
+function appendRow(buf: CellSource, row: number, line: LogicalLine, maxChars: number): void {
   const bufLine = buf.getLine(row);
-  if (!bufLine) return;
+  if (!bufLine || line.truncated) return;
+  if (line.text.length + bufLine.length > maxChars) {
+    line.truncated = true;
+    return;
+  }
   // Trailing never-written cells carry no text.
   let end = bufLine.length;
   while (end > 0 && bufLine.getCell(end - 1)?.getChars() === "") end--;
@@ -57,24 +63,43 @@ function appendRow(buf: CellSource, row: number, line: LogicalLine): void {
 
 /**
  * Reads the logical lines covering rows `firstRow..lastRow`, starting at
- * the head row of a wrapped line when `firstRow` falls inside one.
+ * the head row of a wrapped line when `firstRow` falls inside one. A line
+ * longer than `maxChars` is marked `truncated` and not read further, and
+ * the walk back to its head stops after `maxChars` cells, so huge wrapped
+ * lines (minified JSON, `cat` of a bundle) cost little on every scan.
  */
 export function readLogicalLines(
   buf: CellSource,
   firstRow: number,
-  lastRow: number
+  lastRow: number,
+  maxChars: number = Infinity
 ): LogicalLine[] {
   let row = firstRow;
-  while (row > 0 && buf.getLine(row)?.isWrapped) row--;
+  let headTooFar = false;
+  let walked = 0;
+  while (row > 0 && buf.getLine(row)?.isWrapped) {
+    walked += buf.getLine(row - 1)?.length ?? 0;
+    if (walked > maxChars) {
+      headTooFar = true;
+      break;
+    }
+    row--;
+  }
 
   const out: LogicalLine[] = [];
   while (row <= lastRow && buf.getLine(row)) {
-    const line: LogicalLine = { startRow: row, text: "", cells: [] };
-    appendRow(buf, row, line);
+    const line: LogicalLine = { startRow: row, text: "", cells: [], truncated: headTooFar };
+    headTooFar = false;
+    appendRow(buf, row, line, maxChars);
     row++;
     while (buf.getLine(row)?.isWrapped) {
-      appendRow(buf, row, line);
+      if (line.truncated && row > lastRow) break;
+      appendRow(buf, row, line, maxChars);
       row++;
+    }
+    if (line.truncated) {
+      line.text = "";
+      line.cells = [];
     }
     out.push(line);
   }
