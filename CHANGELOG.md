@@ -59,6 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   implementation to fix a timing side channel that could leak RSA private
   key material (Marvin Attack), and updated a cookie library used by the app
   framework.
+=======
+### Changed
+
+- **Smarter keyword highlighting** — timestamps and code like `std::vec` are
+  no longer mistaken for IP addresses, plural and past forms ("errors",
+  "failed") are recognized, and Cisco-style MAC addresses (`001a.2b3c.4d5e`)
+  are highlighted. Highlighting keeps up with continuous output and stays
+  aligned on wrapped lines and wide characters. Text a program already
+  colored is left as is, and full-screen apps like vim and htop are not
+  highlighted (both configurable in Settings → Terminal & Theme).
 
 ## [0.10.0] - 2026-11-26
 
