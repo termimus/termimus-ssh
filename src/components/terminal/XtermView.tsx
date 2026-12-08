@@ -1122,8 +1122,19 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       // Keyword highlighting overlays (reads live config from the store).
       const highlighter = new TerminalHighlighter(term, () => {
         const s = useTerminalThemeStore.getState();
+        // Temporary bridge to the old highlighter; replaced in the next commit.
+        const off = new Set(s.highlight.enabled ? s.highlight.disabledBuiltinRules : ["*"]);
+        const on = (...ids: string[]) => !off.has("*") && ids.every((id) => !off.has(`common/${id}`));
         return {
-          enabled: s.highlight,
+          enabled: {
+            error: on("error"),
+            warning: on("warning"),
+            success: on("success"),
+            info: on("info"),
+            debug: on("debug"),
+            ip: on("ipv4", "ipv6"),
+            mac: on("mac"),
+          },
           colors: getTerminalTheme(s.themeId).semantic,
         };
       });

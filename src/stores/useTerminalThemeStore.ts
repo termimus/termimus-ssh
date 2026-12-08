@@ -5,7 +5,16 @@ import {
   getTerminalTheme,
   type TerminalTheme,
 } from "../lib/terminalThemes";
-import type { HighlightKey } from "../lib/highlightPatterns";
+import {
+  defaultHighlightSettings,
+  migrateTerminalThemeState,
+  type HighlightSettings,
+} from "./terminalThemeMigrate";
+
+export {
+  DEFAULT_HIGHLIGHT_SETTINGS,
+  type HighlightSettings,
+} from "./terminalThemeMigrate";
 
 export const TERMINAL_FONT_FAMILIES = [
   "'JetBrains Mono', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'Fira Code', monospace",
@@ -41,26 +50,17 @@ export const DEFAULT_TERMINAL_FONT: TerminalFontSettings = {
   cursorBlink: true,
 };
 
-export type HighlightToggles = Record<HighlightKey, boolean>;
-
-export const DEFAULT_HIGHLIGHT_TOGGLES: HighlightToggles = {
-  error: true,
-  warning: true,
-  success: true,
-  info: true,
-  debug: true,
-  ip: true,
-  mac: true,
-};
-
 interface TerminalThemeState {
   themeId: string;
   font: TerminalFontSettings;
-  highlight: HighlightToggles;
+  highlight: HighlightSettings;
 
   setThemeId: (id: string) => void;
   setFont: (patch: Partial<TerminalFontSettings>) => void;
-  setHighlight: (key: HighlightKey, v: boolean) => void;
+  setHighlightSettings: (
+    patch: Partial<Omit<HighlightSettings, "disabledBuiltinRules">>
+  ) => void;
+  setBuiltinRuleEnabled: (qualifiedId: string, enabled: boolean) => void;
   resetDefaults: () => void;
   /** Resolved theme object for the current themeId (falls back to default). */
   getTheme: () => TerminalTheme;
@@ -105,24 +105,36 @@ export const useTerminalThemeStore = create<TerminalThemeState>()(
     (set, get) => ({
       themeId: DEFAULT_TERMINAL_THEME_ID,
       font: { ...DEFAULT_TERMINAL_FONT },
-      highlight: { ...DEFAULT_HIGHLIGHT_TOGGLES },
+      highlight: defaultHighlightSettings(),
 
       setThemeId: (id) => set({ themeId: id }),
       setFont: (patch) =>
         set((s) => ({ font: { ...s.font, ...clampFont(patch) } })),
-      setHighlight: (key, v) =>
-        set((s) => ({ highlight: { ...s.highlight, [key]: v } })),
+      setHighlightSettings: (patch) =>
+        set((s) => ({ highlight: { ...s.highlight, ...patch } })),
+      setBuiltinRuleEnabled: (qualifiedId, enabled) =>
+        set((s) => {
+          const rest = s.highlight.disabledBuiltinRules.filter((id) => id !== qualifiedId);
+          return {
+            highlight: {
+              ...s.highlight,
+              disabledBuiltinRules: enabled ? rest : [...rest, qualifiedId],
+            },
+          };
+        }),
       resetDefaults: () =>
         set({
           themeId: DEFAULT_TERMINAL_THEME_ID,
           font: { ...DEFAULT_TERMINAL_FONT },
-          highlight: { ...DEFAULT_HIGHLIGHT_TOGGLES },
+          highlight: defaultHighlightSettings(),
         }),
       getTheme: () => getTerminalTheme(get().themeId),
     }),
     {
       name: "termimus_terminal_theme",
-      version: 1,
+      version: 2,
+      migrate: (persisted, version) =>
+        migrateTerminalThemeState(persisted, version) as TerminalThemeState,
     }
   )
 );
