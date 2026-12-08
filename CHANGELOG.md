@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **High CPU usage while idle** — the pulsing "vault unlocked" and update
+  indicators in the sidebar kept the app redrawing continuously, even with
+  nothing open. They are now static.
+
 ## [0.10.0] - 2026-11-26
 
 ### Added
