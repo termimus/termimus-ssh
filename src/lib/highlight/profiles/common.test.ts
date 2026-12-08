@@ -122,3 +122,8 @@ test("common profile ids and priorities", () => {
     "common/debug": 10,
   });
 });
+
+test("no common rule underlines its match", () => {
+  const resolved = resolveProfile("common", BUILTIN_PROFILES, new Set());
+  expect(resolved.filter((r) => r.underline).map((r) => r.id)).toEqual([]);
+});

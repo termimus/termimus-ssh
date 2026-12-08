@@ -108,7 +108,9 @@ export function readLogicalLines(
 
 /**
  * Turns text spans into per-row cell segments. With `keepExistingColors`,
- * cells that a program already coloured are left out.
+ * a match is skipped entirely if a program already coloured any of its
+ * cells (e.g. `ip a` colours an address but not its /24), so tokens are
+ * never highlighted in fragments.
  */
 export function spansToSegments(
   line: LogicalLine,
@@ -117,16 +119,22 @@ export function spansToSegments(
 ): Segment[] {
   const out: Segment[] = [];
   for (const span of spans) {
+    if (keepExistingColors) {
+      let colored = false;
+      for (let i = span.start; i < span.end && i < line.cells.length; i++) {
+        if (!line.cells[i].fgDefault) {
+          colored = true;
+          break;
+        }
+      }
+      if (colored) continue;
+    }
     let current: Segment | null = null;
     let lastCell: LogicalLine["cells"][number] | null = null;
     for (let i = span.start; i < span.end && i < line.cells.length; i++) {
       const cell = line.cells[i];
       if (cell === lastCell) continue; // same cell (surrogate pair, combining mark)
       lastCell = cell;
-      if (keepExistingColors && !cell.fgDefault) {
-        current = null;
-        continue;
-      }
       if (current && current.row === cell.row && current.x + current.width === cell.col) {
         current.width += cell.width;
       } else {

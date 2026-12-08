@@ -92,15 +92,25 @@ test("combining mark stays in one cell", () => {
   ]);
 });
 
-test("keepExistingColors skips cells a program coloured", () => {
-  const buf = fakeBuffer([{ text: "abcdef", colored: [2, 3] }]);
+test("keepExistingColors leaves a whole match alone if a program coloured any of it", () => {
+  // `ip a` colours 192.168.1.1 itself but not the /24 after it.
+  const text = "inet 192.168.1.1/24 scope";
+  const colored = Array.from({ length: 11 }, (_, i) => 5 + i);
+  const buf = fakeBuffer([{ text, colored }]);
   const [line] = readLogicalLines(buf, 0, 0);
-  const spans = [{ start: 0, end: 6, ruleId: "r" }];
-  expect(spansToSegments(line, spans, true)).toEqual([
-    { row: 0, x: 0, width: 2, ruleId: "r" },
-    { row: 0, x: 4, width: 2, ruleId: "r" },
+  const spans = [span(text, "192.168.1.1/24")];
+  expect(spansToSegments(line, spans, true)).toEqual([]);
+  expect(spansToSegments(line, spans, false)).toEqual([
+    { row: 0, x: 5, width: 14, ruleId: "r" },
   ]);
-  expect(spansToSegments(line, spans, false)).toEqual([{ row: 0, x: 0, width: 6, ruleId: "r" }]);
+});
+
+test("keepExistingColors keeps matches with no coloured cells", () => {
+  const buf = fakeBuffer([{ text: "ab error", colored: [0, 1] }]);
+  const [line] = readLogicalLines(buf, 0, 0);
+  expect(spansToSegments(line, [span(line.text, "error")], true)).toEqual([
+    { row: 0, x: 3, width: 5, ruleId: "r" },
+  ]);
 });
 
 test("firstRow inside a wrapped line starts at its head row", () => {

@@ -299,7 +299,8 @@ contribute real (sanitised) outputs to tighten the rules.
   - caches spans per logical line (keyed by text) so scrolling and repeated
     scans reuse results; decorations for rows that are still visible and
     unchanged are kept instead of disposed and recreated;
-  - skips cells with a non-default foreground when the setting is on;
+  - skips a whole match when any of its cells has a non-default foreground
+    and the setting is on (never highlight fragments such as a lone `/24`);
   - caps decorations per frame (keep ~500) and skips logical lines over
     2000 chars, as today.
 
