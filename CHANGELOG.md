@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **IP highlighting** — clock times like `14:41:16` are no longer highlighted
+  as IPv6 addresses. (#89)
+
 ## [0.10.0] - 2026-11-26
 
 ### Added

@@ -31,8 +31,13 @@ export const HIGHLIGHT_PATTERNS: HighlightPattern[] = [
   {
     key: "ip",
     label: "IP address",
-    // IPv4 (with optional :port) + compact IPv6 match
-    regex: /\b(?:(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?|(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]+)\b/g,
+    // IPv4 (with optional :port), full 8-group IPv6, "::"-compressed IPv6
+    // containing a digit, or IPv4-mapped IPv6 ("::ffff:10.0.0.5"). Requiring
+    // "::" or 8 groups keeps clock times ("14:41:16") and "Foo::bar" paths
+    // from matching. No lookbehind: older WebKit webviews reject it at parse
+    // time.
+    regex:
+      /\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b|\b[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){7}(?![\w:])|\b(?=[0-9a-fA-F:]*\d)[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6}::(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6})?(?![\w:])|\B::ffff:(?:\d{1,3}\.){3}\d{1,3}\b|\B::(?=[0-9a-fA-F:]*\d)[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,6}(?![\w:])/gi,
     priority: 60,
     underline: true,
   },
