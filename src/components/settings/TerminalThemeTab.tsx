@@ -353,7 +353,9 @@ export function TerminalThemeTab() {
                   <div className="min-w-0">
                     <p className="font-semibold text-[var(--text-primary)]">{label}</p>
                     <p className="text-[10px] font-mono text-[var(--text-muted)] truncate">
-                      {ruleSource(rule).slice(0, 64)}
+                      {rule.examples?.length
+                        ? rule.examples.join("  ·  ")
+                        : ruleSource(rule).slice(0, 64)}
                     </p>
                   </div>
                 </div>

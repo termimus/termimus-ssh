@@ -30,6 +30,8 @@ export interface RuleDef {
   /** 0–100, default 50. Higher wins on overlap. */
   priority?: number;
   enabled?: boolean;
+  /** Sample text this rule highlights, shown in Settings instead of the regex. */
+  examples?: string[];
 }
 
 export interface ProfileDef {

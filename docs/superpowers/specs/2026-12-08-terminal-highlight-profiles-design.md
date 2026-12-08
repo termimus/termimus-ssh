@@ -128,6 +128,7 @@ Rule fields:
 | `bold`, `underline` | bool | |
 | `priority` | int 0–100, default 50 | Higher wins on overlapping matches; ties → earlier rule |
 | `enabled` | bool, default true | |
+| `examples` | string[], ≤10, optional | Sample text shown in Settings instead of the regex; built-in examples are tested to match their rule |
 
 Profile fields: `id` (slug, unique, must not collide with built-in ids),
 `name`, `extends` (one profile id, optional; chains allowed, cycles rejected,

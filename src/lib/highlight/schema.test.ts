@@ -101,3 +101,11 @@ test("ruleSource escapes words", () => {
   );
   expect(ruleSource({ id: "p", pattern: "x+", color: "error" })).toBe("x+");
 });
+
+test("examples must be a short list of non-empty text", () => {
+  expect(validateRule(rule({ examples: ["x", "xx"] }))).toBeNull();
+  expect(validateRule(rule({ examples: "x" }))).not.toBeNull();
+  expect(validateRule(rule({ examples: [""] }))).not.toBeNull();
+  expect(validateRule(rule({ examples: [1] }))).not.toBeNull();
+  expect(validateRule(rule({ examples: Array(11).fill("x") }))).not.toBeNull();
+});

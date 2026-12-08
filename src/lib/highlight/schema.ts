@@ -16,6 +16,7 @@ export const LIMITS = {
   rulesPerProfile: 200,
   patternChars: 1000,
   idChars: 100,
+  examples: 10,
 } as const;
 
 const COLOR_TOKENS: ReadonlySet<ColorToken> = new Set<ColorToken>([
@@ -111,6 +112,17 @@ export function validateRule(input: unknown): SchemaError | null {
   }
   if (r.background !== undefined && !isColor(r.background)) {
     return { message: `Rule "${r.id}": background must be a theme colour name or #rrggbb` };
+  }
+  if (r.examples !== undefined) {
+    if (
+      !Array.isArray(r.examples) ||
+      r.examples.length > LIMITS.examples ||
+      r.examples.some((e) => typeof e !== "string" || e === "")
+    ) {
+      return {
+        message: `Rule "${r.id}": examples must be a list of up to ${LIMITS.examples} non-empty texts`,
+      };
+    }
   }
   for (const key of ["bold", "underline", "enabled"] as const) {
     if (r[key] !== undefined && typeof r[key] !== "boolean") {

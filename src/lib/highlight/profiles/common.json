@@ -11,21 +11,24 @@
           "name": "MAC address",
           "pattern": "(?<![\\w:.-])(?:[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\\1){4}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4})(?![\\w:-]|\\.\\w)",
           "color": "mac",
-          "priority": 70
+          "priority": 70,
+          "examples": ["00:1a:2b:3c:4d:5e", "00-1A-2B-3C-4D-5E", "001a.2b3c.4d5e"]
         },
         {
           "id": "ipv4",
           "name": "IPv4 address",
           "pattern": "(?<![\\w.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\/(?:3[0-2]|[12]?\\d)|:\\d{1,5})?(?![\\w]|\\.\\w)",
           "color": "ip",
-          "priority": 60
+          "priority": 60,
+          "examples": ["10.0.0.1", "192.168.1.0/24", "10.0.0.1:8080"]
         },
         {
           "id": "ipv6",
           "name": "IPv6 address",
           "pattern": "(?<![\\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?|::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})(?:\\/(?:12[0-8]|1[01]\\d|\\d?\\d))?(?![\\w:]|\\.\\w)",
           "color": "ip",
-          "priority": 60
+          "priority": 60,
+          "examples": ["fe80::1", "2001:db8::/32", "::1"]
         },
         {
           "id": "error",
@@ -33,7 +36,8 @@
           "words": ["error", "errors", "fail", "failed", "failure", "failures", "fatal", "critical", "denied", "refused", "exception", "timeout", "timed out", "unreachable"],
           "flags": "i",
           "color": "error",
-          "priority": 50
+          "priority": 50,
+          "examples": ["error", "failed", "timed out", "denied"]
         },
         {
           "id": "warning",
@@ -41,7 +45,8 @@
           "words": ["warn", "warning", "warnings", "deprecated", "caution"],
           "flags": "i",
           "color": "warning",
-          "priority": 40
+          "priority": 40,
+          "examples": ["warning", "deprecated", "caution"]
         },
         {
           "id": "success",
@@ -49,7 +54,8 @@
           "words": ["ok", "success", "successful", "successfully", "succeeded", "passed", "done", "completed", "connected"],
           "flags": "i",
           "color": "success",
-          "priority": 30
+          "priority": 30,
+          "examples": ["ok", "passed", "completed"]
         },
         {
           "id": "info",
@@ -57,7 +63,8 @@
           "words": ["info", "notice", "listening", "starting", "started"],
           "flags": "i",
           "color": "info",
-          "priority": 20
+          "priority": 20,
+          "examples": ["info", "notice", "started"]
         },
         {
           "id": "debug",
@@ -65,7 +72,8 @@
           "words": ["debug", "trace"],
           "flags": "i",
           "color": "debug",
-          "priority": 10
+          "priority": 10,
+          "examples": ["debug", "trace"]
         }
       ]
     }

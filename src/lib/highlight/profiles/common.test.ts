@@ -127,3 +127,19 @@ test("no common rule underlines its match", () => {
   const resolved = resolveProfile("common", BUILTIN_PROFILES, new Set());
   expect(resolved.filter((r) => r.underline).map((r) => r.id)).toEqual([]);
 });
+
+test("every common rule has examples, each matched in full by that rule alone", () => {
+  for (const rule of rules) {
+    const def = resolveProfile("common", BUILTIN_PROFILES, new Set()).find(
+      (r) => r.qualifiedId === rule.id
+    )!;
+    expect(def.examples?.length ?? 0).toBeGreaterThan(0);
+    for (const example of def.examples ?? []) {
+      expect([rule.id, example, matchLine(example, [rule])]).toEqual([
+        rule.id,
+        example,
+        [{ start: 0, end: example.length, ruleId: rule.id }],
+      ]);
+    }
+  }
+});
