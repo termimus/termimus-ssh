@@ -1,0 +1,75 @@
+{
+  "format": "termimus-highlight",
+  "version": 1,
+  "profiles": [
+    {
+      "id": "common",
+      "name": "Common",
+      "rules": [
+        {
+          "id": "mac",
+          "name": "MAC address",
+          "pattern": "(?<![\\w:.-])(?:[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\\1){4}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4}\\.[0-9A-Fa-f]{4})(?![\\w:-]|\\.\\w)",
+          "color": "mac",
+          "priority": 70
+        },
+        {
+          "id": "ipv4",
+          "name": "IPv4 address",
+          "pattern": "(?<![\\w.])(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)(?:\\/(?:3[0-2]|[12]?\\d)|:\\d{1,5})?(?![\\w]|\\.\\w)",
+          "color": "ip",
+          "underline": true,
+          "priority": 60
+        },
+        {
+          "id": "ipv6",
+          "name": "IPv6 address",
+          "pattern": "(?<![\\w:])(?:(?:[0-9A-Fa-f]{1,4}:){7}[0-9A-Fa-f]{1,4}|[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6}::(?:[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,5})?|::[0-9A-Fa-f]{1,4}(?::[0-9A-Fa-f]{1,4}){0,6})(?:\\/(?:12[0-8]|1[01]\\d|\\d?\\d))?(?![\\w:]|\\.\\w)",
+          "color": "ip",
+          "underline": true,
+          "priority": 60
+        },
+        {
+          "id": "error",
+          "name": "Errors",
+          "words": ["error", "errors", "fail", "failed", "failure", "failures", "fatal", "critical", "denied", "refused", "exception", "timeout", "timed out", "unreachable"],
+          "flags": "i",
+          "color": "error",
+          "priority": 50
+        },
+        {
+          "id": "warning",
+          "name": "Warnings",
+          "words": ["warn", "warning", "warnings", "deprecated", "caution"],
+          "flags": "i",
+          "color": "warning",
+          "priority": 40
+        },
+        {
+          "id": "success",
+          "name": "Success",
+          "words": ["ok", "success", "successful", "successfully", "succeeded", "passed", "done", "completed", "connected"],
+          "flags": "i",
+          "color": "success",
+          "priority": 30
+        },
+        {
+          "id": "info",
+          "name": "Info",
+          "words": ["info", "notice", "listening", "starting", "started"],
+          "flags": "i",
+          "color": "info",
+          "priority": 20
+        },
+        {
+          "id": "debug",
+          "name": "Debug",
+          "words": ["debug", "trace"],
+          "flags": "i",
+          "color": "debug",
+          "priority": 10
+        }
+      ]
+    }
+  ]
+}
