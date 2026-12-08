@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Prompts with emoji** — the terminal now uses the same character widths as
+  remote shells, so prompts containing emoji such as ⚡ (zsh's agnoster theme
+  as root) no longer shift the cursor or garble line editing. (#90)
+
 ## [0.10.0] - 2026-11-26
 
 ### Added
