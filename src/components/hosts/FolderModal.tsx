@@ -24,13 +24,17 @@ export function FolderModal() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const tree = useMemo(() => buildFolderTree(folders), [folders]);
+
   useEffect(() => {
     setName(editingFolder?.name ?? "");
-    setParentId(editingFolder ? editingFolder.parent_id ?? "" : defaultParentFolderId ?? "");
+    // Use the effective parent, not the stored one: a missing parent or a
+    // cycle would make the backend reject the save, even for a plain rename.
+    setParentId(editingFolder ? tree.parentOf(editingFolder.id) ?? "" : defaultParentFolderId ?? "");
     setError(null);
+    // `tree` is left out on purpose: a sync refreshing folders must not reset
+    // what the user has picked while the modal is open.
   }, [editingFolder, defaultParentFolderId, isFolderModalOpen]);
-
-  const tree = useMemo(() => buildFolderTree(folders), [folders]);
 
   // A group can't be moved inside itself or one of its own subgroups.
   const parentOptions = useMemo(() => {

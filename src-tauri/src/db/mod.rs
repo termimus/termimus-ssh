@@ -678,14 +678,16 @@ impl Database {
             .query_row("SELECT parent_id FROM folders WHERE id = ?1", params![id], |row| row.get(0))
             .optional()?
             .flatten();
-        // Bump updated_at so the move reaches other devices on the next sync.
+        // Don't bump updated_at: rows merge last-write-wins as a whole, so a
+        // bump would beat unsynced edits to these rows on other devices. Peers
+        // apply the same move when they receive the folder's tombstone.
         let _ = conn.execute(
-            "UPDATE hosts SET folder_id = ?2, updated_at = ?3 WHERE folder_id = ?1",
-            params![id, parent_id, now],
+            "UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1",
+            params![id, parent_id],
         );
         let _ = conn.execute(
-            "UPDATE folders SET parent_id = ?2, updated_at = ?3 WHERE parent_id = ?1",
-            params![id, parent_id, now],
+            "UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1",
+            params![id, parent_id],
         );
         conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let _ = conn.execute(
@@ -1957,10 +1959,10 @@ mod tests {
 
         let c = db.get_folder("c").unwrap().unwrap();
         assert_eq!(c.parent_id.as_deref(), Some("a"));
-        assert!(c.updated_at.as_str() > T0, "moved folder must be bumped so the move syncs");
+        assert_eq!(c.updated_at, T0, "the move must not bump updated_at");
         let h = db.get_host("h1").unwrap().unwrap();
         assert_eq!(h.folder_id.as_deref(), Some("a"));
-        assert!(h.updated_at.as_str() > T1);
+        assert_eq!(h.updated_at, T1, "the move must not bump updated_at");
 
         // Deleting a top-level folder moves its contents to the top level.
         db.delete_folder("a").unwrap();
@@ -1999,6 +2001,30 @@ mod tests {
         assert_eq!(a.parent_id, None);
         assert_eq!(bf.parent_id.as_deref(), Some("a"));
         assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn deleting_a_group_elsewhere_keeps_unsynced_host_edits() {
+        // This device: h1 sits in group g (inside p) and was edited at T2,
+        // after the last sync.
+        const T2: &str = "2026-03-01T00:00:00+00:00";
+        const T3: &str = "2026-04-01T00:00:00+00:00";
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_host(&Host { label: "edited".into(), updated_at: T2.into(), ..host("h1", Some("g"), None) }).unwrap();
+
+        // Another device deleted g at T3. Its copy of h1 moved to p but kept
+        // its old timestamp.
+        let mut b = bundle();
+        b.folders = vec![folder("p")];
+        b.hosts = vec![host("h1", Some("p"), None)];
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "g".into(), deleted_at: T3.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.label, "edited", "the local edit must survive");
+        assert_eq!(h.folder_id.as_deref(), Some("p"), "the host still moves up to the parent");
     }
 
     #[test]
