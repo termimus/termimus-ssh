@@ -487,6 +487,10 @@ pub fn folder_save(
     parent_id: Option<String>,
     id: Option<String>,
 ) -> Result<Folder, String> {
+    let parent_id = parent_id.filter(|p| !p.is_empty());
+    if let Some(pid) = &parent_id {
+        state.db.validate_folder_parent(id.as_deref(), pid)?;
+    }
     let now = Utc::now().to_rfc3339();
     let (id, created_at) = if let Some(fid) = id {
         let existing = state.db.get_folder(&fid).map_err(|e| e.to_string())?;

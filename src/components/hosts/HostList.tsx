@@ -12,6 +12,7 @@ import {
   LayoutGrid,
   List,
   ArrowLeft,
+  ChevronRight,
   Search,
   MoreVertical,
   Copy,
@@ -31,6 +32,7 @@ import { useWorkspaceStore } from "../../stores/useWorkspaceStore";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { FolderModal } from "./FolderModal";
 import { Host, Folder } from "../../lib/api";
+import { buildFolderTree, countHostsRecursive } from "../../lib/folderTree";
 import { DistroBadge } from "./DistroBadge";
 import { HostListRow } from "./HostListRow";
 
@@ -222,16 +224,22 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
     });
   }, [filteredHosts]);
 
-  // Map each folder to its host count
-  const folderCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    hosts.forEach((h) => {
-      if (h.folder_id) {
-        map.set(h.folder_id, (map.get(h.folder_id) || 0) + 1);
-      }
-    });
-    return map;
-  }, [hosts]);
+  const folderTree = useMemo(() => buildFolderTree(folders), [folders]);
+
+  // Host count per group, including hosts in its subgroups
+  const folderCounts = useMemo(() => countHostsRecursive(folderTree, hosts), [folderTree, hosts]);
+
+  // Groups shown in the current view: top-level groups at the root,
+  // direct subgroups when drilled into a group
+  const visibleFolders = useMemo(
+    () => folderTree.childrenOf(selectedFolderId),
+    [folderTree, selectedFolderId]
+  );
+
+  const breadcrumb = useMemo(
+    () => (selectedFolderId ? folderTree.pathOf(selectedFolderId) : []),
+    [folderTree, selectedFolderId]
+  );
 
   // Active folder object if drilled down
   const activeFolder = useMemo(() => {
@@ -246,11 +254,20 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
     }
   }, [folders, selectedFolderId]);
 
-  // Hosts inside the currently selected group
+  // Hosts inside the currently selected group. While searching, hosts in
+  // its subgroups are included too, so a search never misses nested hosts.
+  const isSearching = searchQuery.trim().length > 0;
   const hostsInActiveFolder = useMemo(() => {
     if (!selectedFolderId) return [];
+    if (isSearching) {
+      const ids = folderTree.descendantIds(selectedFolderId);
+      return filteredHosts.filter((h) => h.folder_id != null && ids.has(h.folder_id));
+    }
     return filteredHosts.filter((h) => h.folder_id === selectedFolderId);
-  }, [filteredHosts, selectedFolderId]);
+  }, [filteredHosts, selectedFolderId, folderTree, isSearching]);
+
+  // Subgroups are hidden while searching: the results already include them
+  const showSubgroups = !!selectedFolderId && !isSearching && visibleFolders.length > 0;
 
   const handleConnect = useCallback(
     async (host: Host) => {
@@ -327,12 +344,31 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
         confirmLabel: t("hosts.folderModal.deleteTitle"),
         isDanger: true,
         onConfirm: async () => {
+          // Its contents move up to the parent, so show the parent
+          const parentId = folderTree.parentOf(folder.id);
           await deleteFolder(folder.id);
-          setSelectedFolderId((prev) => (prev === folder.id ? null : prev));
+          setSelectedFolderId((prev) => (prev === folder.id ? parentId : prev));
         },
       });
     },
-    [deleteFolder, t]
+    [deleteFolder, folderTree, t]
+  );
+
+  const renderFolderGrid = (list: Folder[]) => (
+    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+      {list.map((folder) => (
+        <FolderCard
+          key={folder.id}
+          folder={folder}
+          count={folderCounts.get(folder.id) || 0}
+          subgroupCount={folderTree.childrenOf(folder.id).length}
+          onSelect={setSelectedFolderId}
+          onEdit={openEditFolderModal}
+          onDelete={handleDeleteFolder}
+          onContextMenu={handleFolderContextMenu}
+        />
+      ))}
+    </div>
   );
 
   const handleToggleMenu = useCallback((hostId: string) => {
@@ -431,7 +467,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
 
             <button
               type="button"
-              onClick={openCreateFolderModal}
+              onClick={() => openCreateFolderModal(selectedFolderId ?? undefined)}
               className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-high)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors shadow-sm shrink-0 cursor-pointer"
             >
               <FolderPlus size={14} />
@@ -486,32 +522,52 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
         <div className="space-y-4">
           {/* Breadcrumb Header */}
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
-                onClick={() => setSelectedFolderId(null)}
-                className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer"
+                onClick={() => setSelectedFolderId(folderTree.parentOf(activeFolder.id))}
+                title={t("hosts.upOneLevel")}
+                className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-high)] hover:text-white transition cursor-pointer shrink-0"
               >
                 <ArrowLeft size={13} />
-                <span>{t("hosts.allGroups")}</span>
               </button>
 
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-[var(--text-muted)]">/</span>
-                <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0284c7] text-white">
-                    <LayoutGrid size={14} />
-                  </div>
-                  <h2 className="text-base font-semibold text-[var(--text-primary)]">
-                    {activeFolder.name}
-                  </h2>
-                </div>
-                <span className="rounded-md bg-[var(--surface-container)] px-2 py-0.5 text-xs font-mono text-[var(--text-muted)] border border-[var(--border)]">
-                  {t("hosts.hostCount", { count: hostsInActiveFolder.length })}
+              <nav className="flex items-center gap-1.5 min-w-0" aria-label={t("hosts.groups")}>
+                <button
+                  onClick={() => setSelectedFolderId(null)}
+                  className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--primary)] transition cursor-pointer shrink-0"
+                >
+                  {t("hosts.allGroups")}
+                </button>
+                {breadcrumb.map((f, i) => {
+                  const isLast = i === breadcrumb.length - 1;
+                  return (
+                    <div key={f.id} className={`flex items-center gap-1.5 ${isLast ? "min-w-0" : "shrink-0"}`}>
+                      <ChevronRight size={13} className="text-[var(--text-muted)] shrink-0" />
+                      {isLast ? (
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#0284c7] text-white">
+                            <LayoutGrid size={14} />
+                          </div>
+                          <h2 className="truncate text-base font-semibold text-[var(--text-primary)]">{f.name}</h2>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setSelectedFolderId(f.id)}
+                          className="max-w-[10rem] truncate text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--primary)] transition cursor-pointer"
+                        >
+                          {f.name}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <span className="ml-1 shrink-0 rounded-md bg-[var(--surface-container)] px-2 py-0.5 text-xs font-mono text-[var(--text-muted)] border border-[var(--border)]">
+                  {t("hosts.hostCount", { count: folderCounts.get(activeFolder.id) || 0 })}
                 </span>
-              </div>
+              </nav>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
                 onClick={() => openEditFolderModal(activeFolder)}
                 className="flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface-container)] px-2.5 py-1 text-xs text-[var(--text-secondary)] hover:text-white transition cursor-pointer"
@@ -529,23 +585,36 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
             </div>
           </div>
 
+          {/* Subgroups Inside Group (hidden while searching: results include them) */}
+          {showSubgroups && (
+            <div>
+              <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                {t("hosts.subgroups")}
+              </h3>
+              {renderFolderGrid(visibleFolders)}
+            </div>
+          )}
+
           {/* Hosts Inside Group */}
           {hostsInActiveFolder.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center text-[var(--text-muted)]">
-              <Server size={36} className="mb-2 opacity-30" />
-              <p className="text-sm font-medium text-[var(--text-primary)]">
-                {t("hosts.noHostsInGroup")}
-              </p>
-              <p className="mt-1 text-xs max-w-sm">
-                {t("hosts.selectFolderPrompt", { folder: activeFolder.name })}
-              </p>
-              <button
-                onClick={() => openCreateModal(selectedFolderId ?? undefined)}
-                className="mt-4 rounded-xl bg-[var(--primary)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary-hover)] transition cursor-pointer"
-              >
-                {t("hosts.addHostHere")}
-              </button>
-            </div>
+            // A group that only holds subgroups isn't "empty"
+            showSubgroups ? null : (
+              <div className="flex flex-col items-center justify-center py-16 text-center text-[var(--text-muted)]">
+                <Server size={36} className="mb-2 opacity-30" />
+                <p className="text-sm font-medium text-[var(--text-primary)]">
+                  {t("hosts.noHostsInGroup")}
+                </p>
+                <p className="mt-1 text-xs max-w-sm">
+                  {t("hosts.selectFolderPrompt", { folder: activeFolder.name })}
+                </p>
+                <button
+                  onClick={() => openCreateModal(selectedFolderId ?? undefined)}
+                  className="mt-4 rounded-xl bg-[var(--primary)] px-3.5 py-1.5 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary-hover)] transition cursor-pointer"
+                >
+                  {t("hosts.addHostHere")}
+                </button>
+              </div>
+            )
           ) : viewMode === "grid" ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
               {hostsInActiveFolder.map((host) => (
@@ -604,7 +673,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
         /* VIEW 2: ROOT VIEW (GROUPS ON TOP, RECENT HOSTS BELOW) */
         <div className="space-y-7">
           {/* GROUPS SECTION */}
-          {folders.length > 0 && (
+          {visibleFolders.length > 0 && (
             <div>
               <div className="mb-3 flex items-center justify-between">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -615,19 +684,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-                {folders.map((folder) => (
-                  <FolderCard
-                    key={folder.id}
-                    folder={folder}
-                    count={folderCounts.get(folder.id) || 0}
-                    onSelect={setSelectedFolderId}
-                    onEdit={openEditFolderModal}
-                    onDelete={handleDeleteFolder}
-                    onContextMenu={handleFolderContextMenu}
-                  />
-                ))}
-              </div>
+              {renderFolderGrid(visibleFolders)}
             </div>
           )}
 
@@ -883,6 +940,18 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
                 <span>{t("hosts.renameGroup")}</span>
               </button>
 
+              {/* New Subgroup */}
+              <button
+                onClick={() => {
+                  openCreateFolderModal(contextMenu.folder!.id);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)] hover:text-[var(--text-primary)] transition-colors group cursor-pointer"
+              >
+                <FolderPlus size={13} />
+                <span>{t("hosts.newSubgroup")}</span>
+              </button>
+
               <div className="my-1 h-[1px] bg-[var(--border)]" />
 
               {/* Delete Group */}
@@ -913,7 +982,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
 
               <button
                 onClick={() => {
-                  openCreateFolderModal();
+                  openCreateFolderModal(selectedFolderId ?? undefined);
                   setContextMenu(null);
                 }}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-[var(--surface-container)] hover:text-[var(--text-primary)] transition-colors group cursor-pointer"
@@ -957,6 +1026,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
 interface FolderCardProps {
   folder: Folder;
   count: number;
+  subgroupCount: number;
   onSelect: (folderId: string) => void;
   onEdit: (folder: Folder) => void;
   onDelete: (e: React.MouseEvent, folder: Folder) => void;
@@ -966,6 +1036,7 @@ interface FolderCardProps {
 const FolderCard = memo(function FolderCard({
   folder,
   count,
+  subgroupCount,
   onSelect,
   onEdit,
   onDelete,
@@ -990,6 +1061,7 @@ const FolderCard = memo(function FolderCard({
         </h3>
         <p className="text-xs text-[var(--text-muted)]">
           {t("hosts.hostCount", { count })}
+          {subgroupCount > 0 && <> · {t("hosts.subgroupCount", { count: subgroupCount })}</>}
         </p>
       </div>
 
