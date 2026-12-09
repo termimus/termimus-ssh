@@ -36,6 +36,12 @@ export function FolderModal() {
     // what the user has picked while the modal is open.
   }, [editingFolder, defaultParentFolderId, isFolderModalOpen]);
 
+  // ...but if a sync removes the picked parent, fall back to the top level
+  // rather than letting the save fail.
+  useEffect(() => {
+    if (parentId && !tree.byId.has(parentId)) setParentId("");
+  }, [tree, parentId]);
+
   // A group can't be moved inside itself or one of its own subgroups.
   const parentOptions = useMemo(() => {
     const excluded = editingFolder ? tree.descendantIds(editingFolder.id) : new Set<string>();
