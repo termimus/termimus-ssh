@@ -678,14 +678,19 @@ impl Database {
             .query_row("SELECT parent_id FROM folders WHERE id = ?1", params![id], |row| row.get(0))
             .optional()?
             .flatten();
-        // Bump updated_at so the move reaches other devices on the next sync.
+        // Don't bump updated_at: rows merge last-write-wins as a whole, so a
+        // bump would beat unsynced edits to these rows on other devices.
+        // Peers on this version apply the same move when they receive the
+        // folder's tombstone (0.10.0 and older move the contents to the top
+        // level instead), and a merge never lets a stale bundle point these
+        // rows back at the deleted folder.
         let _ = conn.execute(
-            "UPDATE hosts SET folder_id = ?2, updated_at = ?3 WHERE folder_id = ?1",
-            params![id, parent_id, now],
+            "UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1",
+            params![id, parent_id],
         );
         let _ = conn.execute(
-            "UPDATE folders SET parent_id = ?2, updated_at = ?3 WHERE parent_id = ?1",
-            params![id, parent_id, now],
+            "UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1",
+            params![id, parent_id],
         );
         conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let _ = conn.execute(
@@ -1397,7 +1402,31 @@ impl Database {
             }
         }
 
+        // A folder this device deleted, which this bundle doesn't bring back.
+        // Deleting a folder moves its contents up without bumping them, so a
+        // bundle pushed by a device that hadn't pulled the delete yet still
+        // points rows at the deleted folder, with the same timestamp. Such a
+        // stale link must not undo the local move (it would otherwise be
+        // dropped and the row would land at the top level).
+        let deleted_folder = |fid: &str| -> bool {
+            if replace_all {
+                return false;
+            }
+            let Ok(Some(del_at)) = self.is_tombstoned("folder", fid) else { return false };
+            !bundle.folders.iter().any(|f| {
+                let t = if !f.updated_at.is_empty() { &f.updated_at } else { &f.created_at };
+                f.id == fid && t > &del_at
+            })
+        };
+
         for folder in &bundle.folders {
+            let mut folder = folder.clone();
+            if let Some(pid) = folder.parent_id.clone() {
+                if deleted_folder(&pid) {
+                    folder.parent_id = self.get_folder(&folder.id)?.and_then(|local| local.parent_id);
+                }
+            }
+            let folder = &folder;
             if !replace_all {
                 let incoming_time = if !folder.updated_at.is_empty() { &folder.updated_at } else { &folder.created_at };
                 if let Ok(Some(del_at)) = self.is_tombstoned("folder", &folder.id) {
@@ -1461,6 +1490,11 @@ impl Database {
             // credential, ...). With foreign_keys=ON that would fail the
             // insert and abort the whole import, so drop the dangling link.
             let mut host = host.clone();
+            if let Some(fid) = host.folder_id.clone() {
+                if deleted_folder(&fid) {
+                    host.folder_id = self.get_host(&host.id)?.and_then(|local| local.folder_id);
+                }
+            }
             if let Some(ref fid) = host.folder_id {
                 if self.get_folder(fid)?.is_none() {
                     host.folder_id = None;
@@ -1957,10 +1991,10 @@ mod tests {
 
         let c = db.get_folder("c").unwrap().unwrap();
         assert_eq!(c.parent_id.as_deref(), Some("a"));
-        assert!(c.updated_at.as_str() > T0, "moved folder must be bumped so the move syncs");
+        assert_eq!(c.updated_at, T0, "the move must not bump updated_at");
         let h = db.get_host("h1").unwrap().unwrap();
         assert_eq!(h.folder_id.as_deref(), Some("a"));
-        assert!(h.updated_at.as_str() > T1);
+        assert_eq!(h.updated_at, T1, "the move must not bump updated_at");
 
         // Deleting a top-level folder moves its contents to the top level.
         db.delete_folder("a").unwrap();
@@ -1999,6 +2033,51 @@ mod tests {
         assert_eq!(a.parent_id, None);
         assert_eq!(bf.parent_id.as_deref(), Some("a"));
         assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn deleting_a_group_elsewhere_keeps_unsynced_host_edits() {
+        // This device: h1 sits in group g (inside p) and was edited at T2,
+        // after the last sync.
+        const T2: &str = "2026-03-01T00:00:00+00:00";
+        const T3: &str = "2026-04-01T00:00:00+00:00";
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_host(&Host { label: "edited".into(), updated_at: T2.into(), ..host("h1", Some("g"), None) }).unwrap();
+
+        // Another device deleted g at T3. Its copy of h1 moved to p but kept
+        // its old timestamp.
+        let mut b = bundle();
+        b.folders = vec![folder("p")];
+        b.hosts = vec![host("h1", Some("p"), None)];
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "g".into(), deleted_at: T3.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.label, "edited", "the local edit must survive");
+        assert_eq!(h.folder_id.as_deref(), Some("p"), "the host still moves up to the parent");
+    }
+
+    #[test]
+    fn stale_bundle_does_not_undo_a_local_group_delete() {
+        // This device deleted g (inside p): h1 and subgroup c moved up to p.
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_folder(&child("c", "g")).unwrap();
+        db.save_host(&host("h1", Some("g"), None)).unwrap();
+        db.delete_folder("g").unwrap();
+
+        // A device that never saw the delete pushes its full, older snapshot.
+        let mut b = bundle();
+        b.folders = vec![folder("p"), child("g", "p"), child("c", "g")];
+        b.hosts = vec![host("h1", Some("g"), None)];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(db.get_folder("g").unwrap().is_none(), "the delete stands");
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("p"));
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("p"));
     }
 
     #[test]
