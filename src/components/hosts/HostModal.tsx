@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   X,
   Key,
@@ -17,6 +17,7 @@ import { useKeychainStore } from "../../stores/useKeychainStore";
 import { api, HostInput } from "../../lib/api";
 import { DistroBadge, DISTRO_OPTIONS } from "./DistroBadge";
 import { CustomSelect } from "../ui/CustomSelect";
+import { buildFolderTree, flattenFolderTree } from "../../lib/folderTree";
 
 interface HostModalProps {
   onOpenKeychain?: () => void;
@@ -27,6 +28,14 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
   const { isHostModalOpen, editingHost, templateHost, defaultFolderId, closeHostModal, saveHost, folders, hosts } =
     useHostStore();
   const { items: keychainItems } = useKeychainStore();
+
+  const folderOptions = useMemo(() => {
+    const tree = buildFolderTree(folders);
+    return flattenFolderTree(tree).map(({ folder }) => ({
+      value: folder.id,
+      label: tree.pathLabel(folder.id),
+    }));
+  }, [folders]);
 
   const [label, setLabel] = useState("");
   const [address, setAddress] = useState("");
@@ -332,8 +341,9 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
                   onChange={setFolderId}
                   options={[
                     { value: "", label: t("hosts.modal.groupUngrouped") },
-                    ...folders.map((f) => ({ value: f.id, label: f.name })),
+                    ...folderOptions,
                   ]}
+                  searchable={folderOptions.length > 8}
                 />
               </div>
 
