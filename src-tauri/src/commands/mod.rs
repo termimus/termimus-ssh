@@ -1545,6 +1545,32 @@ pub fn known_host_delete(
     state.db.delete_known_host(&address, port).map_err(|e| e.to_string())
 }
 
+/// Trusts a server's new host key after the user confirmed the "host key
+/// changed" dialog. Only replaces the entry while it still holds
+/// `old_fingerprint`, the key the dialog showed, so a stale dialog can never
+/// overwrite a newer decision. The next connection is verified against
+/// `new_fingerprint` as usual.
+#[tauri::command]
+pub fn known_host_trust_new_key(
+    state: State<AppState>,
+    address: String,
+    port: u16,
+    old_fingerprint: String,
+    new_key_type: String,
+    new_fingerprint: String,
+) -> Result<(), String> {
+    let now = chrono::Utc::now().to_rfc3339();
+    let replaced = state
+        .db
+        .replace_known_host_key(&address, port, &old_fingerprint, &new_key_type, &new_fingerprint, &now)
+        .map_err(|e| e.to_string())?;
+    if replaced {
+        Ok(())
+    } else {
+        Err("The trusted key for this host changed in the meantime. Connect again to review it.".to_string())
+    }
+}
+
 // ================= BACKUP & RESTORE COMMANDS =================
 
 /// Export a backup bundle. When `passphrase` is provided the entire bundle

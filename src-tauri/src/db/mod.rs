@@ -1152,6 +1152,30 @@ impl Database {
         Ok(())
     }
 
+    /// Replaces the trusted key of `address:port` after the user accepted a
+    /// changed host key, but only while the stored fingerprint is still
+    /// `old_fingerprint`: if the entry changed or vanished in the meantime,
+    /// nothing is written and `false` is returned. The new key counts as
+    /// first seen now.
+    pub fn replace_known_host_key(
+        &self,
+        address: &str,
+        port: u16,
+        old_fingerprint: &str,
+        key_type: &str,
+        new_fingerprint: &str,
+        now: &str,
+    ) -> Result<bool> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE known_hosts
+             SET key_type = ?4, fingerprint = ?5, first_seen_at = ?6, last_seen_at = ?6
+             WHERE address = ?1 AND port = ?2 AND fingerprint = ?3",
+            params![address, port, old_fingerprint, key_type, new_fingerprint, now],
+        )?;
+        Ok(changed == 1)
+    }
+
     pub fn list_known_hosts(&self) -> Result<Vec<KnownHost>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -1691,6 +1715,53 @@ mod tests {
 
     fn test_db() -> Database {
         Database::open_in_memory().unwrap()
+    }
+
+    fn known_host(fingerprint: &str) -> KnownHost {
+        KnownHost {
+            address: "10.0.0.5".into(),
+            port: 22,
+            key_type: "ssh-rsa".into(),
+            fingerprint: fingerprint.into(),
+            first_seen_at: "2026-01-01T00:00:00+00:00".into(),
+            last_seen_at: "2026-01-01T00:00:00+00:00".into(),
+        }
+    }
+
+    #[test]
+    fn replace_known_host_key_swaps_the_trusted_key() {
+        let db = test_db();
+        db.save_known_host(&known_host("SHA256:old")).unwrap();
+
+        let now = "2026-02-01T00:00:00+00:00";
+        assert!(db
+            .replace_known_host_key("10.0.0.5", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", now)
+            .unwrap());
+
+        let kh = db.get_known_host("10.0.0.5", 22).unwrap().unwrap();
+        assert_eq!(kh.fingerprint, "SHA256:new");
+        assert_eq!(kh.key_type, "ssh-ed25519");
+        assert_eq!(kh.first_seen_at, now);
+        assert_eq!(kh.last_seen_at, now);
+    }
+
+    #[test]
+    fn replace_known_host_key_refuses_when_the_stored_key_differs() {
+        let db = test_db();
+        db.save_known_host(&known_host("SHA256:other")).unwrap();
+
+        // The dialog showed "SHA256:old", but the entry has changed since.
+        assert!(!db
+            .replace_known_host_key("10.0.0.5", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", "now")
+            .unwrap());
+        let kh = db.get_known_host("10.0.0.5", 22).unwrap().unwrap();
+        assert_eq!(kh.fingerprint, "SHA256:other");
+
+        // No entry at all (e.g. removed in Known Hosts): nothing is created.
+        assert!(!db
+            .replace_known_host_key("10.0.0.9", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", "now")
+            .unwrap());
+        assert!(db.get_known_host("10.0.0.9", 22).unwrap().is_none());
     }
 
     const T0: &str = "2026-01-01T00:00:00+00:00";

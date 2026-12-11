@@ -150,6 +150,23 @@ pub struct SshClientHandler {
     /// handed to the tunnel task; when absent, such channels are rejected so
     /// a server can never push unsolicited connections into the client.
     pub forwarded_tcpip: Option<mpsc::UnboundedSender<ForwardedTcpip>>,
+    /// Used to tell the frontend when the server's host key has changed, so
+    /// it can offer to trust the new key. `None` stays silent.
+    pub app: Option<AppHandle>,
+}
+
+/// Emitted as `ssh-host-key-changed` when a server presents a different key
+/// than the one trusted for it. The connection is always refused; the
+/// frontend may let the user trust `new_fingerprint` and retry.
+#[derive(Debug, Clone, Serialize)]
+pub struct HostKeyChangedPayload {
+    pub address: String,
+    pub port: u16,
+    pub old_key_type: String,
+    pub old_fingerprint: String,
+    pub first_seen_at: String,
+    pub new_key_type: String,
+    pub new_fingerprint: String,
 }
 
 /// A connection arriving on a remote (-R) forward's server-side listener.
@@ -231,6 +248,22 @@ impl Handler for SshClientHandler {
             }
             Some(known) => {
                 // Key mismatch: potential MITM attack, server reinstall, or IP reuse.
+                // Refuse the connection; the user decides in the frontend
+                // whether to trust the new key for the next attempt.
+                if let Some(app) = &self.app {
+                    let _ = app.emit(
+                        "ssh-host-key-changed",
+                        HostKeyChangedPayload {
+                            address: self.address.clone(),
+                            port: self.port,
+                            old_key_type: known.key_type.clone(),
+                            old_fingerprint: known.fingerprint.clone(),
+                            first_seen_at: known.first_seen_at.clone(),
+                            new_key_type: key_type,
+                            new_fingerprint: fingerprint.clone(),
+                        },
+                    );
+                }
                 Err(anyhow::anyhow!(
                     "REMOTE HOST IDENTIFICATION HAS CHANGED for {}:{}! Server presented a key with fingerprint {} but the previously trusted key was {} (first trusted {}). This could indicate a man-in-the-middle attack, or the server may have been reinstalled. Remove the old entry from Known Hosts if you trust this change.",
                     self.address, self.port, fingerprint, known.fingerprint, known.first_seen_at
@@ -852,6 +885,7 @@ impl SessionManager {
                 port: jump.port,
                 db: db.clone(),
                 forwarded_tcpip: None,
+                app: Some(app.clone()),
             };
 
             let mut j_handle = match client::connect_stream(jump_config, jump_tcp, jump_handler).await {
@@ -921,6 +955,7 @@ impl SessionManager {
             port,
             db: db.clone(),
             forwarded_tcpip: None,
+            app: Some(app.clone()),
         };
 
         let mut handle = match client::connect_stream(config, socket, handler).await {
@@ -1350,6 +1385,8 @@ pub async fn detect_os_via_exec(
             port,
             db: db.clone(),
             forwarded_tcpip: None,
+            // Background probe after a successful connect: stay silent.
+            app: None,
         };
         let mut handle = russh::client::connect(config, (address.as_str(), port), handler)
             .await

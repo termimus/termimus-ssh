@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   subgroups, and searching inside a group also finds hosts in its subgroups.
   (#95, part of #87)
 
+- **Changed host key prompt** — when a server presents a different host key
+  than the one you trusted, Termimus now shows both fingerprints and lets you
+  trust the new key right away, instead of only an error that sent you to
+  Known Hosts. The connection is still refused until you choose; press Retry
+  after trusting the new key.
+
 ### Changed
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent

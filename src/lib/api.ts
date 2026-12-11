@@ -96,6 +96,17 @@ export interface AuthPromptRequest {
   prompts: { prompt: string; echo: boolean }[];
 }
 
+/** Payload of `ssh-host-key-changed`: a server presented a different key than the trusted one. */
+export interface HostKeyChangedEvent {
+  address: string;
+  port: number;
+  old_key_type: string;
+  old_fingerprint: string;
+  first_seen_at: string;
+  new_key_type: string;
+  new_fingerprint: string;
+}
+
 export interface FileEntry {
   name: string;
   path: string;
@@ -455,6 +466,21 @@ export const api = {
   listKnownHosts: () => invoke<KnownHost[]>("known_host_list"),
   deleteKnownHost: (address: string, port: number) =>
     invoke<void>("known_host_delete", { address, port }),
+  /** Trust a changed host key; fails if the stored key is no longer `oldFingerprint`. */
+  trustNewHostKey: (
+    address: string,
+    port: number,
+    oldFingerprint: string,
+    newKeyType: string,
+    newFingerprint: string,
+  ) =>
+    invoke<void>("known_host_trust_new_key", {
+      address,
+      port,
+      oldFingerprint,
+      newKeyType,
+      newFingerprint,
+    }),
 
   // Backup & Restore
   exportBackup: (passphrase?: string) =>

@@ -110,6 +110,7 @@ pub fn run() {
             commands::ping_hosts,
             commands::known_host_list,
             commands::known_host_delete,
+            commands::known_host_trust_new_key,
             commands::backup_export,
             commands::backup_import,
             commands::sync_test_connection,
