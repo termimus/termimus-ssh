@@ -32,6 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent
   group instead of to Ungrouped.
+- **Smarter keyword highlighting** — timestamps and code like `std::vec` are
+  no longer mistaken for IP addresses, plural and past forms ("errors",
+  "failed") are recognized, and Cisco-style MAC addresses (`001a.2b3c.4d5e`)
+  are highlighted. Highlighting keeps up with continuous output and stays
+  aligned on wrapped lines and wide characters. Text a program already
+  colored is left as is, and full-screen apps like vim and htop are not
+  highlighted (both configurable in Settings → Terminal & Theme). (#93)
 
 ### Fixed
 
