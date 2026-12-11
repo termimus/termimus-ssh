@@ -59,7 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   implementation to fix a timing side channel that could leak RSA private
   key material (Marvin Attack), and updated a cookie library used by the app
   framework.
-=======
 ### Changed
 
 - **Smarter keyword highlighting** — timestamps and code like `std::vec` are
