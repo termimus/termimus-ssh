@@ -32,6 +32,49 @@ export interface HostInput {
   jump_host_id?: string | null;
 }
 
+export type HostImportFormat = "csv" | "list";
+export type HostImportDuplicates = "skip" | "update" | "create";
+
+export interface HostImportOptions {
+  /** `null` detects the format from the text. */
+  format: HostImportFormat | null;
+  target_folder_id: string | null;
+  default_username: string;
+  default_port: number;
+  default_auth: "password" | "private_key" | "agent";
+  duplicates: HostImportDuplicates;
+}
+
+export interface HostImportRow {
+  line: number;
+  label: string;
+  address: string;
+  port: number;
+  username: string;
+  group: string | null;
+  tags: string[];
+  auth_method: string;
+  key: string | null;
+  jump: string | null;
+  status: "new" | "update" | "skip" | "error";
+  messages: string[];
+}
+
+export interface HostImportPreview {
+  format: HostImportFormat;
+  rows: HostImportRow[];
+  warnings: string[];
+  new_folders: number;
+}
+
+export interface HostImportResult {
+  created: number;
+  updated: number;
+  skipped: number;
+  errors: number;
+  folders_created: number;
+}
+
 export interface KeychainItem {
   id: string;
   kind: "private_key" | "public_key" | "password";
@@ -318,6 +361,12 @@ export const api = {
   deleteHost: (id: string) => invoke<void>("host_delete", { id }),
   getHostPassword: (hostId: string) =>
     invoke<string>("host_get_password", { hostId }),
+
+  // Host import (CSV / plain list)
+  previewHostImport: (text: string, options: HostImportOptions) =>
+    invoke<HostImportPreview>("host_import_preview", { text, options }),
+  commitHostImport: (text: string, options: HostImportOptions) =>
+    invoke<HostImportResult>("host_import_commit", { text, options }),
 
   // Folders
   listFolders: () => invoke<Folder[]>("folder_list"),

@@ -1,0 +1,14 @@
+# Termimus host import template. Lines starting with # are ignored.
+# Only address is required. Empty cells use the defaults chosen in the import dialog.
+# group: a path such as Production/Web. Missing groups are created.
+# tags: separated by ;
+# auth: password or private_key or agent
+# key: the name of an SSH key or password saved in the Keychain
+# jump: the label of another host in this file or already saved
+# Passwords are never imported. Replace the example rows below with your hosts.
+label,address,port,username,group,tags,auth,key,jump
+Bastion,203.0.113.10,22,ops,Production/Edge,prod;edge,agent,,
+Web 1,10.0.1.11,,deploy,Production/Web,prod;web,private_key,deploy-key,Bastion
+Web 2,10.0.1.12,,deploy,Production/Web,prod;web,private_key,deploy-key,Bastion
+Database,10.0.2.21,2222,postgres,Production/DB,prod;db,password,,Bastion
+Homelab NAS,192.168.1.20,,admin,Homelab,home,password,,

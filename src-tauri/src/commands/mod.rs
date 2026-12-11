@@ -1624,6 +1624,49 @@ pub fn known_host_trust_new_key(
     }
 }
 
+// ================= HOST IMPORT =================
+
+fn plan_host_import(
+    state: &AppState,
+    text: &str,
+    options: &crate::hostimport::ImportOptions,
+) -> Result<(crate::hostimport::ImportPreview, crate::hostimport::ImportPlan), String> {
+    let hosts = state.db.list_hosts().map_err(|e| e.to_string())?;
+    let folders = state.db.list_folders().map_err(|e| e.to_string())?;
+    let keychain = state.db.list_keychain_items().map_err(|e| e.to_string())?;
+    let existing = crate::hostimport::Existing { hosts: &hosts, folders: &folders, keychain: &keychain };
+    crate::hostimport::plan_import(text, options, &existing, &Utc::now().to_rfc3339())
+}
+
+/// Parses a CSV or plain host list and shows what importing it would do,
+/// row by row. Writes nothing.
+#[tauri::command]
+pub fn host_import_preview(
+    state: State<AppState>,
+    text: String,
+    options: crate::hostimport::ImportOptions,
+) -> Result<crate::hostimport::ImportPreview, String> {
+    plan_host_import(&state, &text, &options).map(|(preview, _)| preview)
+}
+
+/// Imports the hosts of a CSV or plain host list. The text is planned again
+/// here rather than taken from the preview, and all groups and hosts are
+/// written in one transaction. No secrets are imported, so the vault does
+/// not need to be unlocked.
+#[tauri::command]
+pub fn host_import_commit(
+    state: State<AppState>,
+    text: String,
+    options: crate::hostimport::ImportOptions,
+) -> Result<crate::hostimport::ImportResult, String> {
+    let (preview, plan) = plan_host_import(&state, &text, &options)?;
+    state
+        .db
+        .import_hosts(&plan.folders, &plan.hosts)
+        .map_err(|e| format!("Import failed, nothing was saved: {e}"))?;
+    Ok(preview.result())
+}
+
 // ================= BACKUP & RESTORE COMMANDS =================
 
 /// Export a backup bundle. When `passphrase` is provided the entire bundle

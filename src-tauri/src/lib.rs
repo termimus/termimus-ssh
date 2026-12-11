@@ -2,6 +2,7 @@ pub mod ai;
 pub mod biometric;
 pub mod commands;
 pub mod db;
+pub mod hostimport;
 pub mod pty;
 pub mod sftp;
 pub mod ssh;
@@ -111,6 +112,8 @@ pub fn run() {
             commands::ping_hosts,
             commands::known_host_list,
             commands::known_host_delete,
+            commands::host_import_preview,
+            commands::host_import_commit,
             commands::known_host_trust_new_key,
             commands::backup_export,
             commands::backup_import,
