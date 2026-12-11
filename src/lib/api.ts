@@ -32,7 +32,7 @@ export interface HostInput {
   jump_host_id?: string | null;
 }
 
-export type HostImportFormat = "csv" | "list";
+export type HostImportFormat = "csv" | "list" | "sshconfig";
 export type HostImportDuplicates = "skip" | "update" | "create";
 
 export interface HostImportOptions {
@@ -367,6 +367,8 @@ export const api = {
     invoke<HostImportPreview>("host_import_preview", { text, options }),
   commitHostImport: (text: string, options: HostImportOptions) =>
     invoke<HostImportResult>("host_import_commit", { text, options }),
+  /** Contents of `~/.ssh/config`, or `null` when the file does not exist. */
+  readSshConfig: () => invoke<string | null>("host_import_read_ssh_config"),
 
   // Folders
   listFolders: () => invoke<Folder[]>("folder_list"),

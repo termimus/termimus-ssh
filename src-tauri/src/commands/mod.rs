@@ -1649,6 +1649,20 @@ pub fn host_import_preview(
     plan_host_import(&state, &text, &options).map(|(preview, _)| preview)
 }
 
+/// Reads the user's OpenSSH client config (`~/.ssh/config`) for the import
+/// dialog. Returns `None` when there is no such file.
+#[tauri::command]
+pub async fn host_import_read_ssh_config() -> Result<Option<String>, String> {
+    let Some(home) = dirs::home_dir() else {
+        return Err("Could not find the home directory".to_string());
+    };
+    let path = home.join(".ssh").join("config");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    run_blocking(move || sftp::read_local_text_file(&path)).await.map(Some)
+}
+
 /// Imports the hosts of a CSV or plain host list. The text is planned again
 /// here rather than taken from the preview, and all groups and hosts are
 /// written in one transaction. No secrets are imported, so the vault does

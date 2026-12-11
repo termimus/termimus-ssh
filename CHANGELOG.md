@@ -29,7 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after trusting the new key. (#100)
 
 - **Import hosts from a file** — Hosts → Import adds many hosts at once from
-  a CSV file or a plain list with one `user@host:port` per line. A preview
+  a CSV file, a plain list with one `user@host:port` per line, or your
+  `~/.ssh/config` (Host aliases with HostName, User, Port and ProxyJump). A preview
   shows every row first, missing groups (such as `Prod/DB`) are created, and
   hosts that already exist can be skipped or updated. Passwords are never
   imported; keys are linked by their Keychain name. A CSV template with

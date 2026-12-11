@@ -99,11 +99,28 @@ fn the_downloadable_template_parses() {
 }
 
 #[test]
+fn ssh_config_hosts_import_with_jump_hosts_and_notes() {
+    let text = "Host web\n  HostName 10.0.0.11\n  User deploy\n  ProxyJump bastion\n  IdentityFile ~/.ssh/web\n\nHost bastion\n  HostName 203.0.113.10\n  Port 2200\n\nHost *\n  User ops\n";
+    let mut opts = options();
+    opts.default_auth = "agent".into();
+    let (preview, plan) = plan(text, &opts, &[], &[], &[]);
+    assert_eq!(preview.format, ImportFormat::SshConfig);
+    assert_eq!(statuses(&preview), vec![RowStatus::New, RowStatus::New]);
+    let bastion = plan.hosts.iter().find(|h| h.label == "bastion").unwrap();
+    assert_eq!((bastion.address.as_str(), bastion.port, bastion.username.as_str()), ("203.0.113.10", 2200, "ops"));
+    let web = plan.hosts.iter().find(|h| h.label == "web").unwrap();
+    assert_eq!(web.jump_host_id.as_deref(), Some(bastion.id.as_str()));
+    assert_eq!(web.auth_method, "agent");
+    assert!(preview.rows[0].messages.iter().any(|m| m.contains("IdentityFile")));
+}
+
+#[test]
 fn detects_csv_by_its_address_header() {
     assert_eq!(detect_format("label,address,port\nweb,10.0.0.1,22"), ImportFormat::Csv);
     assert_eq!(detect_format("Name;Host\nweb;10.0.0.1"), ImportFormat::Csv);
     assert_eq!(detect_format("# servers\nroot@10.0.0.1:2222 web"), ImportFormat::List);
     assert_eq!(detect_format("10.0.0.1\n10.0.0.2"), ImportFormat::List);
+    assert_eq!(detect_format("Host web\n  HostName 10.0.0.1\n"), ImportFormat::SshConfig);
 }
 
 #[test]

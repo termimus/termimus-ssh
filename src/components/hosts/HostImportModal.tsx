@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { X, Upload, FileText, Download, Loader2, AlertTriangle, ChevronLeft, CheckCircle2 } from "lucide-react";
+import { X, Upload, FileText, Download, Terminal, Loader2, AlertTriangle, ChevronLeft, CheckCircle2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -163,6 +163,24 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
     }
   }
 
+  async function handleLoadSshConfig() {
+    setError(null);
+    try {
+      const content = await api.readSshConfig();
+      if (content === null) {
+        setError(t("hosts.import.sshConfigMissing"));
+        return;
+      }
+      setText(content);
+      setFileName("~/.ssh/config");
+      // Hosts in an ssh config usually log in with keys from the agent.
+      setOptions((o) => ({ ...o, format: "sshconfig", default_auth: "agent" }));
+      setStep("preview");
+    } catch (e) {
+      setError(t("hosts.import.readFailed", { error: String(e) }));
+    }
+  }
+
   async function handleDownloadTemplate() {
     setError(null);
     setTemplateSaved(false);
@@ -250,6 +268,14 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
               </button>
               <button
                 type="button"
+                onClick={handleLoadSshConfig}
+                className="flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-high)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] cursor-pointer"
+              >
+                <Terminal size={14} />
+                {t("hosts.import.fromSshConfig")}
+              </button>
+              <button
+                type="button"
                 onClick={handleDownloadTemplate}
                 className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] hover:bg-[var(--surface-high)] hover:text-white cursor-pointer"
               >
@@ -281,6 +307,7 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
               </p>
               <p>{t("hosts.import.csvHelp")}</p>
               <p className="mt-1.5">{t("hosts.import.listHelp")}</p>
+              <p className="mt-1.5">{t("hosts.import.sshConfigHelp")}</p>
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
@@ -326,6 +353,7 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
                     },
                     { value: "csv", label: t("hosts.import.format_csv") },
                     { value: "list", label: t("hosts.import.format_list") },
+                    { value: "sshconfig", label: t("hosts.import.format_sshconfig") },
                   ]}
                 />
               </label>

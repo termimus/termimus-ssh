@@ -114,6 +114,7 @@ pub fn run() {
             commands::known_host_delete,
             commands::host_import_preview,
             commands::host_import_commit,
+            commands::host_import_read_ssh_config,
             commands::known_host_trust_new_key,
             commands::backup_export,
             commands::backup_import,

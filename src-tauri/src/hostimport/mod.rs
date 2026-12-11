@@ -1,4 +1,5 @@
-//! Bulk host import from CSV or a plain list of `[user@]host[:port]` lines.
+//! Bulk host import from CSV, a plain list of `[user@]host[:port]` lines, or
+//! an OpenSSH client config (`~/.ssh/config`, see [`sshconfig`]).
 //!
 //! Importing is two steps that share [`plan_import`]: the preview shows every
 //! row with what will happen to it, and the commit re-plans from the same
@@ -15,6 +16,8 @@ use uuid::Uuid;
 
 use crate::db::models::{Folder, Host, KeychainItem};
 
+mod sshconfig;
+
 /// Largest import text accepted, in bytes.
 pub const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 /// Most data rows accepted in one import.
@@ -25,6 +28,8 @@ pub const MAX_IMPORT_ROWS: usize = 5000;
 pub enum ImportFormat {
     Csv,
     List,
+    #[serde(rename = "sshconfig")]
+    SshConfig,
 }
 
 /// What to do with a row whose `address + port + username` already exists.
@@ -139,6 +144,8 @@ struct RawRow {
     auth: Option<String>,
     key: Option<String>,
     jump: Option<String>,
+    /// Notes from the parser shown with the row, e.g. settings it ignored.
+    notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,9 +249,12 @@ fn first_content_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#'))
 }
 
-/// CSV when the first line is a header naming an address column; otherwise
-/// a plain list.
+/// CSV when the first line is a header naming an address column, an ssh
+/// config when it has `Host` blocks with settings; otherwise a plain list.
 pub fn detect_format(text: &str) -> ImportFormat {
+    if sshconfig::looks_like_ssh_config(text) {
+        return ImportFormat::SshConfig;
+    }
     let Some(first) = first_content_line(text) else { return ImportFormat::List };
     let delim = detect_delimiter(first);
     if !first.contains(delim) {
@@ -461,6 +471,7 @@ pub fn plan_import(
     let raw_rows = match format {
         ImportFormat::Csv => parse_csv(text, &mut warnings)?,
         ImportFormat::List => parse_list(text),
+        ImportFormat::SshConfig => sshconfig::parse_ssh_config(text, &mut warnings),
     };
     if raw_rows.len() > MAX_IMPORT_ROWS {
         return Err(format!("Too many rows to import at once (limit {MAX_IMPORT_ROWS})"));
@@ -631,6 +642,7 @@ pub fn plan_import(
 
         let mut messages = errors;
         messages.extend(notes);
+        messages.extend(raw.notes.iter().cloned());
         checked.push(Checked {
             preview: PreviewRow {
                 line: raw.line,
