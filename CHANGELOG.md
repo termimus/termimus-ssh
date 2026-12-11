@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Deleting a group** now moves its hosts and subgroups up to the parent
   group instead of to Ungrouped.
 
+### Fixed
+
+- **macOS: connections to local network hosts** — Termimus now asks for the
+  macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
+  longer fail with "No route to host" (error 65) when the app is opened from
+  Finder or the Dock. If the permission is denied, the error now explains
+  where to allow it. (#80, part of #71)
+
 ## [0.10.0] - 2026-11-26
 
 ### Added
