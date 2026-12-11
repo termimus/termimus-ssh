@@ -40,6 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Prompts with emoji** — the terminal now uses the same character widths as
   remote shells, so prompts containing emoji such as ⚡ (zsh's agnoster theme
   as root) no longer shift the cursor or garble line editing. (#90)
+- **IP highlighting** — clock times like `14:41:16` are no longer highlighted
+  as IPv6 addresses. (#89)
 
 ### Security
 
