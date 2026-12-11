@@ -6,11 +6,11 @@
 
 <p align="center">
   <strong>The Local-First, Zero-Knowledge SSH Client & Server Management Suite</strong><br>
-  A modern, self-hosted Termius alternative for Linux, macOS, and Windows · <strong>v0.9.0</strong>
+  A modern, self-hosted Termius alternative for Linux, macOS, and Windows · <strong>v0.10.0</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/termimus/termimus-ssh/releases"><img src="https://img.shields.io/badge/release-v0.9.0-00d2b4.svg?style=flat&label=version" alt="Version v0.9.0" /></a>
+  <a href="https://github.com/termimus/termimus-ssh/releases"><img src="https://img.shields.io/badge/release-v0.10.0-00d2b4.svg?style=flat&label=version" alt="Version v0.10.0" /></a>
   <a href="https://ko-fi.com/termimus"><img src="https://img.shields.io/badge/Ko--fi-Support%20Project-FF5E5B?logo=ko-fi&logoColor=white" alt="Support on Ko-fi" /></a>
   <a href="https://github.com/termimus/termimus-ssh/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="https://github.com/termimus/termimus-ssh/pkgs/container/termimus-sync"><img src="https://img.shields.io/badge/docker-ghcr.io-blue?logo=docker" alt="Docker Image" /></a>
@@ -71,6 +71,7 @@ Prebuilt installers for every release are published automatically to the **[GitH
 
 ### 🔑 Keychain & Identity Management
 - **Private Key Vault & Import**: Securely store and organize SSH private keys (OpenSSH, PEM, PuTTY). Import directly from local key files or paste PEM text.
+- **SSH Agent Authentication**: Authenticate with a key held by your local SSH agent (Bitwarden, 1Password, KeePassXC, or the system OpenSSH agent) — no private key is imported into Termimus.
 - **Instant Public Key Derivation**: Automatically derive OpenSSH public key lines (`ssh-ed25519`, `ssh-rsa`, `ecdsa`) and SHA256 fingerprints from imported private keys to paste into remote `authorized_keys`.
 - **Private Key Reveal & Copy**: Securely inspect or copy decrypted private keys on demand when the vault is unlocked, protected with privacy blur.
 - **Password Identities**: Store reusable username & password combinations to assign across multiple hosts without re-typing.
@@ -93,7 +94,7 @@ Prebuilt installers for every release are published automatically to the **[GitH
 
 ### 🌐 Multi-Language Support (i18n)
 - **Complete Localization**: Full UI internationalization covering all features, toolbars, tables, modals, and settings.
-- **Available Languages**: English (`en`), Bahasa Indonesia (`id`), and Chinese (Simplified, `zh`), with English set as default.
+- **Available Languages**: English (`en`), Bahasa Indonesia (`id`), Russian (`ru`), and Chinese (Simplified, `zh`), with English set as default.
 - **Instant 1-Click Switching**: Switch languages in real-time from **Settings → General** without restarting the application or terminating active SSH sessions.
 - **Persistent Preferences**: Language preference is securely preserved across app launches.
 
@@ -137,8 +138,8 @@ Prebuilt installers for every release are published automatically to the **[GitH
 
 | Component | Version | Package |
 |---|---|---|
-| Desktop Client (Tauri + Rust + React) | `v0.9.0` | [Releases](https://github.com/termimus/termimus-ssh/releases) |
-| Self-Hosted Sync Server (Go) | `v0.9.0` | [`ghcr.io/termimus/termimus-sync`](https://github.com/termimus/termimus-sync) |
+| Desktop Client (Tauri + Rust + React) | `v0.10.0` | [Releases](https://github.com/termimus/termimus-ssh/releases) |
+| Self-Hosted Sync Server (Go) | `v0.10.0` | [`ghcr.io/termimus/termimus-sync`](https://github.com/termimus/termimus-sync) |
 
 ---
 
@@ -309,7 +310,7 @@ Want to contribute a new language (e.g. Japanese `ja`, Spanish `es`, German `de`
    > 💡 *TypeScript will automatically check that all translation keys match the source schema during `bun run build`.*
 
 3. **Register the language in `src/i18n/index.ts`**:
-   Import your locale and add its configuration to `SUPPORTED_LANGUAGES`:
+   Import your locale, add it to `resources`, and register it in `SUPPORTED_LANGUAGES`:
    ```ts
    export const SUPPORTED_LANGUAGES = [
      { code: "en", label: "English", nativeName: "English" },

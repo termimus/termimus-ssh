@@ -1,7 +1,7 @@
 pub mod models;
 
 use parking_lot::ReentrantMutex;
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use std::fs;
 use std::path::PathBuf;
 use models::{Folder, Host, Credential, KeychainItem, PortForwardRule, Snippet, KnownHost, BackupBundle, ImportSummary, Tombstone, WorkspacePreset, PresetNode, AiProvider};
@@ -603,12 +603,96 @@ impl Database {
         Ok(())
     }
 
+    /// Checks that `parent_id` is a valid parent for folder `id` (or for a new
+    /// folder when `id` is `None`): the parent must exist, and must not be the
+    /// folder itself or one of its descendants, which would create a cycle.
+    pub fn validate_folder_parent(&self, id: Option<&str>, parent_id: &str) -> std::result::Result<(), String> {
+        let parents = self.folder_parent_map().map_err(|e| e.to_string())?;
+        if !parents.contains_key(parent_id) {
+            return Err("Parent group not found".to_string());
+        }
+        let Some(id) = id else { return Ok(()) };
+        let mut current = Some(parent_id.to_string());
+        let mut steps = 0;
+        while let Some(cur) = current {
+            if cur == id {
+                return Err("A group cannot be moved inside itself or one of its subgroups".to_string());
+            }
+            steps += 1;
+            if steps > parents.len() {
+                // Existing data already contains a cycle above this point;
+                // it doesn't involve `id`, so this move is still safe.
+                break;
+            }
+            current = parents.get(&cur).cloned().flatten();
+        }
+        Ok(())
+    }
+
+    fn folder_parent_map(&self) -> Result<std::collections::HashMap<String, Option<String>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT id, parent_id FROM folders")?;
+        let map = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(map)
+    }
+
+    /// Breaks any parent cycle between folders (possible when two devices
+    /// concurrently nest groups inside each other and then sync) by moving
+    /// one folder of each cycle to the top level. Deterministic: the folder
+    /// with the smallest id in the walk order is detached.
+    fn break_folder_cycles(&self) -> Result<usize> {
+        let mut parents = self.folder_parent_map()?;
+        let mut ids: Vec<String> = parents.keys().cloned().collect();
+        ids.sort();
+        let mut broken = 0;
+        for start in &ids {
+            let mut seen = std::collections::HashSet::new();
+            let mut current = Some(start.clone());
+            while let Some(cur) = current {
+                if !seen.insert(cur.clone()) {
+                    // Only `start` is detached; if the cycle doesn't pass
+                    // through it, a later iteration starting inside it will.
+                    if cur == *start {
+                        parents.insert(start.clone(), None);
+                        let conn = self.conn.lock();
+                        conn.execute("UPDATE folders SET parent_id = NULL WHERE id = ?1", params![start])?;
+                        broken += 1;
+                    }
+                    break;
+                }
+                current = parents.get(&cur).cloned().flatten();
+            }
+        }
+        Ok(broken)
+    }
+
+    /// Deletes a folder. Its subgroups and hosts move up to the deleted
+    /// folder's parent (or to the top level), so nothing inside is lost.
     pub fn delete_folder(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock();
-        let _ = conn.execute("UPDATE hosts SET folder_id = NULL WHERE folder_id = ?1", params![id]);
-        let _ = conn.execute("UPDATE folders SET parent_id = NULL WHERE parent_id = ?1", params![id]);
-        conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let now = chrono::Utc::now().to_rfc3339();
+        let parent_id: Option<String> = conn
+            .query_row("SELECT parent_id FROM folders WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        // Don't bump updated_at: rows merge last-write-wins as a whole, so a
+        // bump would beat unsynced edits to these rows on other devices.
+        // Peers on this version apply the same move when they receive the
+        // folder's tombstone (0.10.0 and older move the contents to the top
+        // level instead), and a merge never lets a stale bundle point these
+        // rows back at the deleted folder.
+        let _ = conn.execute(
+            "UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1",
+            params![id, parent_id],
+        );
+        let _ = conn.execute(
+            "UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1",
+            params![id, parent_id],
+        );
+        conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let _ = conn.execute(
             "INSERT INTO tombstones (entity_type, entity_id, deleted_at) VALUES ('folder', ?1, ?2)
              ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at=excluded.deleted_at",
@@ -1268,9 +1352,11 @@ impl Database {
                         if let Ok(Some(local)) = self.get_folder(&ts.entity_id) {
                             let local_time = if !local.updated_at.is_empty() { &local.updated_at } else { &local.created_at };
                             if local_time <= &ts.deleted_at {
+                                // Same as a local delete: contents move up to the
+                                // deleted folder's parent rather than to the top level.
                                 let conn = self.conn.lock();
-                                let _ = conn.execute("UPDATE hosts SET folder_id = NULL WHERE folder_id = ?1", params![&ts.entity_id]);
-                                let _ = conn.execute("UPDATE folders SET parent_id = NULL WHERE parent_id = ?1", params![&ts.entity_id]);
+                                let _ = conn.execute("UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1", params![&ts.entity_id, &local.parent_id]);
+                                let _ = conn.execute("UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1", params![&ts.entity_id, &local.parent_id]);
                                 let _ = conn.execute("DELETE FROM folders WHERE id = ?1", params![&ts.entity_id]);
                             }
                         } else {
@@ -1316,7 +1402,31 @@ impl Database {
             }
         }
 
+        // A folder this device deleted, which this bundle doesn't bring back.
+        // Deleting a folder moves its contents up without bumping them, so a
+        // bundle pushed by a device that hadn't pulled the delete yet still
+        // points rows at the deleted folder, with the same timestamp. Such a
+        // stale link must not undo the local move (it would otherwise be
+        // dropped and the row would land at the top level).
+        let deleted_folder = |fid: &str| -> bool {
+            if replace_all {
+                return false;
+            }
+            let Ok(Some(del_at)) = self.is_tombstoned("folder", fid) else { return false };
+            !bundle.folders.iter().any(|f| {
+                let t = if !f.updated_at.is_empty() { &f.updated_at } else { &f.created_at };
+                f.id == fid && t > &del_at
+            })
+        };
+
         for folder in &bundle.folders {
+            let mut folder = folder.clone();
+            if let Some(pid) = folder.parent_id.clone() {
+                if deleted_folder(&pid) {
+                    folder.parent_id = self.get_folder(&folder.id)?.and_then(|local| local.parent_id);
+                }
+            }
+            let folder = &folder;
             if !replace_all {
                 let incoming_time = if !folder.updated_at.is_empty() { &folder.updated_at } else { &folder.created_at };
                 if let Ok(Some(del_at)) = self.is_tombstoned("folder", &folder.id) {
@@ -1380,6 +1490,11 @@ impl Database {
             // credential, ...). With foreign_keys=ON that would fail the
             // insert and abort the whole import, so drop the dangling link.
             let mut host = host.clone();
+            if let Some(fid) = host.folder_id.clone() {
+                if deleted_folder(&fid) {
+                    host.folder_id = self.get_host(&host.id)?.and_then(|local| local.folder_id);
+                }
+            }
             if let Some(ref fid) = host.folder_id {
                 if self.get_folder(fid)?.is_none() {
                     host.folder_id = None;
@@ -1510,6 +1625,8 @@ impl Database {
                 [],
             );
         }
+        // Concurrent nesting on two devices can merge into a parent cycle.
+        self.break_folder_cycles()?;
 
         // TOFU / MITM protection: during a merge, never overwrite an existing
         // trusted fingerprint with a different one from the backup — that would
@@ -1840,5 +1957,146 @@ mod tests {
         assert!(!db.sync_vault_mismatch().unwrap());
         // Clearing an unset flag is a no-op, not an error.
         db.set_sync_vault_mismatch(false).unwrap();
+    }
+
+    fn child(id: &str, parent: &str) -> Folder {
+        Folder { parent_id: Some(parent.into()), ..folder(id) }
+    }
+
+    #[test]
+    fn validate_folder_parent_rejects_cycles_and_missing_parents() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+
+        // Valid: a new folder or an unrelated move.
+        assert!(db.validate_folder_parent(None, "c").is_ok());
+        assert!(db.validate_folder_parent(Some("c"), "a").is_ok());
+        // Invalid: itself, a descendant, or a missing parent.
+        assert!(db.validate_folder_parent(Some("a"), "a").is_err());
+        assert!(db.validate_folder_parent(Some("a"), "c").is_err());
+        assert!(db.validate_folder_parent(None, "missing").is_err());
+    }
+
+    #[test]
+    fn delete_folder_moves_contents_to_its_parent() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+        db.save_host(&host("h1", Some("b"), None)).unwrap();
+
+        db.delete_folder("b").unwrap();
+
+        let c = db.get_folder("c").unwrap().unwrap();
+        assert_eq!(c.parent_id.as_deref(), Some("a"));
+        assert_eq!(c.updated_at, T0, "the move must not bump updated_at");
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.folder_id.as_deref(), Some("a"));
+        assert_eq!(h.updated_at, T1, "the move must not bump updated_at");
+
+        // Deleting a top-level folder moves its contents to the top level.
+        db.delete_folder("a").unwrap();
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id, None);
+    }
+
+    #[test]
+    fn merge_tombstone_moves_contents_to_deleted_folders_parent() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+        db.save_host(&host("h1", Some("b"), None)).unwrap();
+
+        let mut b = bundle();
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "b".into(), deleted_at: T1.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(db.get_folder("b").unwrap().is_none());
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn merge_breaks_folder_parent_cycles() {
+        let db = test_db();
+        // Two devices nested a and b inside each other concurrently.
+        let mut b = bundle();
+        b.folders = vec![child("a", "b"), child("b", "a"), child("c", "a")];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let a = db.get_folder("a").unwrap().unwrap();
+        let bf = db.get_folder("b").unwrap().unwrap();
+        // Exactly one of the pair is detached; the other stays nested in it.
+        assert_eq!(a.parent_id, None);
+        assert_eq!(bf.parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn deleting_a_group_elsewhere_keeps_unsynced_host_edits() {
+        // This device: h1 sits in group g (inside p) and was edited at T2,
+        // after the last sync.
+        const T2: &str = "2026-03-01T00:00:00+00:00";
+        const T3: &str = "2026-04-01T00:00:00+00:00";
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_host(&Host { label: "edited".into(), updated_at: T2.into(), ..host("h1", Some("g"), None) }).unwrap();
+
+        // Another device deleted g at T3. Its copy of h1 moved to p but kept
+        // its old timestamp.
+        let mut b = bundle();
+        b.folders = vec![folder("p")];
+        b.hosts = vec![host("h1", Some("p"), None)];
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "g".into(), deleted_at: T3.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.label, "edited", "the local edit must survive");
+        assert_eq!(h.folder_id.as_deref(), Some("p"), "the host still moves up to the parent");
+    }
+
+    #[test]
+    fn stale_bundle_does_not_undo_a_local_group_delete() {
+        // This device deleted g (inside p): h1 and subgroup c moved up to p.
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_folder(&child("c", "g")).unwrap();
+        db.save_host(&host("h1", Some("g"), None)).unwrap();
+        db.delete_folder("g").unwrap();
+
+        // A device that never saw the delete pushes its full, older snapshot.
+        let mut b = bundle();
+        b.folders = vec![folder("p"), child("g", "p"), child("c", "g")];
+        b.hosts = vec![host("h1", Some("g"), None)];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(db.get_folder("g").unwrap().is_none(), "the delete stands");
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("p"));
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn replace_all_restores_nested_groups() {
+        let db = seeded_db();
+        let mut b = bundle();
+        // Subgroups listed before their parents, plus one whose parent is
+        // missing from the bundle.
+        b.folders = vec![child("c", "b"), child("b", "a"), folder("a"), child("orphan", "gone")];
+        b.hosts = vec![host("h1", Some("c"), None)];
+
+        db.import_backup_bundle(&b, true).unwrap();
+
+        assert_eq!(db.list_folders().unwrap().len(), 4);
+        assert_eq!(db.get_folder("a").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_folder("b").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("b"));
+        // A dangling parent is dropped, not fatal: the group becomes top-level.
+        assert_eq!(db.get_folder("orphan").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("c"));
     }
 }

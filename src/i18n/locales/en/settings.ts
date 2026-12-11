@@ -28,6 +28,10 @@ export const settingsEn = {
     checkingUpdates: "Checking...",
     upToDate: "You're on the latest version",
     updateAvailable: "Update v{{version}} available",
+    newUpdateBadge: "NEW",
+    updateVersionDetails: "Version v{{latestVersion}} is available. You are currently on v{{currentVersion}}.",
+    latestVersionDetails: "You are currently running the latest release (v{{currentVersion}}).",
+    downloadUpdate: "Download Update",
     architectureTitle: "Architecture & Philosophy",
     zeroKnowledgeTitle: "Zero-Knowledge",
     zeroKnowledgeDesc: "All credentials are encrypted locally with AES-256-GCM. The encryption key never leaves this machine.",
@@ -56,7 +60,7 @@ export const settingsEn = {
     biometricsTitle: "Biometric Unlock (Touch ID / Windows Hello)",
     biometricsDesc: "Prompt for biometric verification before unlocking or accessing sensitive credentials.",
     biometricsAvailable: "Available",
-    biometricsNotDetected: "Touch ID / Biometric sensor not detected on this machine.",
+    biometricsNotDetected: "No biometric sensor (Touch ID / Windows Hello) detected on this machine.",
     masterPasswordSection: "Master Password & Maintenance",
     masterPasswordDesc: "Rotate your master password (all credentials will be re-encrypted) or reset the vault.",
     changePasswordBtn: "Change Master Password",
@@ -108,6 +112,9 @@ export const settingsEn = {
     clipboardTitle: "Select to Copy, Right-Click to Paste",
     clipboardDesc:
       "When on, selecting text copies it to the clipboard automatically and right-clicking pastes it. When off, right-click opens the context menu instead.",
+    oscTitleAsTabNameTitle: "Use Terminal-Set Title as Tab Name",
+    oscTitleAsTabNameDesc:
+      "When on, the title a program sets (OSC 0/2) replaces the tab label. When off, tabs keep the host name and the program title shows in the pane header and the tab tooltip instead.",
   },
   sync: {
     title: "Self-Hosted Sync Relay",

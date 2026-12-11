@@ -30,6 +30,10 @@ export const settingsId: typeof settingsEn = {
     checkingUpdates: "Memeriksa...",
     upToDate: "Anda menggunakan versi terbaru",
     updateAvailable: "Pembaruan v{{version}} tersedia",
+    newUpdateBadge: "BARU",
+    updateVersionDetails: "Versi v{{latestVersion}} tersedia. Anda sedang menggunakan v{{currentVersion}}.",
+    latestVersionDetails: "Anda sedang menggunakan rilis terbaru (v{{currentVersion}}).",
+    downloadUpdate: "Unduh Pembaruan",
     architectureTitle: "Arsitektur & Filosofi",
     zeroKnowledgeTitle: "Zero-Knowledge",
     zeroKnowledgeDesc: "Semua kredensial dienkripsi secara lokal dengan AES-256-GCM. Kunci enkripsi tidak pernah keluar dari perangkat ini.",
@@ -58,7 +62,7 @@ export const settingsId: typeof settingsEn = {
     biometricsTitle: "Buka Kunci Biometrik (Touch ID / Windows Hello)",
     biometricsDesc: "Minta verifikasi biometrik sebelum membuka kunci atau mengakses kredensial sensitif.",
     biometricsAvailable: "Tersedia",
-    biometricsNotDetected: "Sensor Touch ID / Biometrik tidak terdeteksi pada komputer ini.",
+    biometricsNotDetected: "Sensor biometrik (Touch ID / Windows Hello) tidak terdeteksi pada komputer ini.",
     masterPasswordSection: "Password Master & Pemeliharaan",
     masterPasswordDesc: "Ganti password master Anda (semua kredensial akan dienkripsi ulang) atau reset brankas.",
     changePasswordBtn: "Ubah Password Master",
@@ -110,6 +114,9 @@ export const settingsId: typeof settingsEn = {
     clipboardTitle: "Pilih untuk Menyalin, Klik Kanan untuk Menempel",
     clipboardDesc:
       "Saat aktif, teks yang dipilih otomatis disalin ke clipboard dan klik kanan menempelkannya. Saat nonaktif, klik kanan membuka menu konteks.",
+    oscTitleAsTabNameTitle: "Gunakan Judul dari Terminal sebagai Nama Tab",
+    oscTitleAsTabNameDesc:
+      "Saat aktif, judul yang diatur program (OSC 0/2) menggantikan label tab. Saat nonaktif, tab tetap menampilkan nama host dan judul program muncul di header panel dan tooltip tab.",
   },
   sync: {
     title: "Relay Sinkronisasi Mandiri",

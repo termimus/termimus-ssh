@@ -255,6 +255,13 @@ export interface TerminalAiRequest {
   /** Fallbacks used only when environment detection is unavailable. */
   os_type?: string | null;
   username?: string | null;
+  /** Earlier exchange this request follows up on (prompt + answer only, no buffer). */
+  previous?: AiPreviousTurn | null;
+}
+
+export interface AiPreviousTurn {
+  prompt: string;
+  answer: string;
 }
 
 export type AiRiskLevel = "safe" | "modifying" | "destructive";
@@ -511,4 +518,6 @@ export const api = {
   detectAiEnvironment: (sessionId: string, isLocal: boolean) =>
     invoke<TerminalEnvironment>("ai_detect_environment", { sessionId, isLocal }),
   cancelAi: (requestId: string) => invoke<boolean>("ai_cancel", { requestId }),
+  classifyAiCommand: (command: string) =>
+    invoke<{ risk: AiRiskLevel; reasons: string[] }>("ai_classify_command", { command }),
 };

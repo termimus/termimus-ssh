@@ -68,6 +68,8 @@ interface TerminalSessionEntry {
   hasConnected: boolean;
   unlistenFns: Array<() => void>;
   dataDisposable: { dispose: () => void };
+  /** Listener for OSC 0/2 title changes, surfaced on the tab (see setSessionTitle). */
+  titleDisposable: { dispose: () => void };
   lastSize: { cols: number; rows: number };
   lastPixelSize?: { width: number; height: number };
   // Keyword highlighting (decoration overlays — never touches the buffer).
@@ -213,8 +215,8 @@ async function runInlineAi(sessionId: string, query: string) {
   }
 
   // From here on everything up to generateCommand() is synchronous, so the
-  // generate slot is claimed before any other request can start.
-  if (useAiStore.getState().isGenerating) {
+  // session's generate slot is claimed before any other request can start.
+  if (useAiStore.getState().isBusy(sessionId, "generate")) {
     ai.setInline(sessionId, { status: "error", prompt: query, message: aiBusyMessage() });
     return;
   }
@@ -224,7 +226,7 @@ async function runInlineAi(sessionId: string, query: string) {
   const context = getTerminalBufferSlice(sessionId, 51).split("\n").slice(0, -1).join("\n");
   const outcome = await useAiStore
     .getState()
-    .generateCommand(buildAiRequest(sessionId, query, context));
+    .generateCommand(sessionId, buildAiRequest(sessionId, query, context));
   const result = outcome.value;
 
   const st = useAiStore.getState();
@@ -489,7 +491,7 @@ function bindTerminalShortcuts(
       useAiStore.getState().inline[targetSessionId]?.status === "generating"
     ) {
       event.preventDefault();
-      void useAiStore.getState().cancelInFlight("generate");
+      void useAiStore.getState().cancelInFlight(targetSessionId, "generate");
       return false;
     }
 
@@ -636,6 +638,12 @@ export function disposeTerminalSession(sessionId: string) {
 
   try {
     entry.dataDisposable.dispose();
+  } catch {
+    // ignore
+  }
+
+  try {
+    entry.titleDisposable.dispose();
   } catch {
     // ignore
   }
@@ -1005,6 +1013,14 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         }
       });
 
+      // Surface the terminal title (OSC 0/2) on the tab in the top header.
+      // Programs that show live status only in the title (e.g. a capture
+      // count) would otherwise be invisible; the tab falls back to the
+      // host label when no title is set.
+      const titleDisposable = term.onTitleChange((title) => {
+        useSessionStore.getState().setSessionTitle(sessionId, title);
+      });
+
       // Stream listeners
       const unlistenFns: Array<() => void> = [];
 
@@ -1063,6 +1079,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         hasConnected: false,
         unlistenFns,
         dataDisposable,
+        titleDisposable,
         lastSize: { cols: initialCols, rows: initialRows },
         lastPixelSize: {
           width: containerRef.current.clientWidth,

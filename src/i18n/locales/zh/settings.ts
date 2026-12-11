@@ -30,6 +30,10 @@ export const settingsZh: typeof settingsEn = {
     checkingUpdates: "正在检查...",
     upToDate: "已是最新版本",
     updateAvailable: "有可用更新 v{{version}}",
+    newUpdateBadge: "新版",
+    updateVersionDetails: "版本 v{{latestVersion}} 已发布。当前版本为 v{{currentVersion}}。",
+    latestVersionDetails: "当前已是最新版本（v{{currentVersion}}）。",
+    downloadUpdate: "下载更新",
     architectureTitle: "架构理念与设计",
     zeroKnowledgeTitle: "零知识加密",
     zeroKnowledgeDesc: "所有敏感凭据均在本地使用 AES-256-GCM 加密，解密密钥永不离开此设备。",
@@ -58,7 +62,7 @@ export const settingsZh: typeof settingsEn = {
     biometricsTitle: "生物识别解锁 (触控 ID / Windows Hello)",
     biometricsDesc: "在解锁或访问敏感凭据前提示进行生物特征识别验证。",
     biometricsAvailable: "可用",
-    biometricsNotDetected: "在此设备上未检测到触控 ID 或生物识别传感器。",
+    biometricsNotDetected: "在此设备上未检测到生物识别传感器（触控 ID / Windows Hello）。",
     masterPasswordSection: "主密码与维护",
     masterPasswordDesc: "轮换您的主密码 (所有凭据将自动重新加密) 或重置保险库。",
     changePasswordBtn: "修改主密码",
@@ -110,6 +114,9 @@ export const settingsZh: typeof settingsEn = {
     clipboardTitle: "选中复制，右键粘贴",
     clipboardDesc:
       "开启后，选中文本会自动复制到剪贴板，右键点击直接粘贴。关闭时，右键打开上下文菜单。",
+    oscTitleAsTabNameTitle: "使用终端设置的标题作为标签名",
+    oscTitleAsTabNameDesc:
+      "开启后，程序设置的标题（OSC 0/2）将替换标签名称。关闭时，标签保持主机名，程序标题显示在窗格标题栏和标签提示中。",
   },
   sync: {
     title: "自建同步中继",
