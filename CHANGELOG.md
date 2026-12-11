@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   than the one you trusted, Termimus now shows both fingerprints and lets you
   trust the new key right away, instead of only an error that sent you to
   Known Hosts. The connection is still refused until you choose; press Retry
-  after trusting the new key.
+  after trusting the new key. (#100)
 
 ### Changed
 
@@ -51,7 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quick Connect to unsaved hosts** — typing an address such as
   `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
   instead of failing with "Host not found". Termimus uses your SSH agent if
-  one is running and otherwise asks for the password. (closes #94)
+  one is running and otherwise asks for the password. (#99, closes #94)
 
 ### Security
 
