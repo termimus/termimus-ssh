@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Russian interface** — choose Русский in Settings → General to use Termimus in Russian.
+- **Russian interface** — choose Русский in Settings → General to use Termimus
+  in Russian. The Quick Connect dialog, update notice and lock screen are now
+  translated in every language too. (#97)
 
 - **Nested host groups** — groups can now contain subgroups, to any depth.
   Create one with New Group from inside a group or with New Subgroup from a
