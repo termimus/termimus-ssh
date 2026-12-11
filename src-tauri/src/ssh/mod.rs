@@ -248,6 +248,10 @@ pub enum SshAuth {
     /// 1Password, or the system OpenSSH agent). No key material is read or
     /// stored by Termimus; the agent only signs the login challenge.
     Agent,
+    /// No stored credential (Quick Connect to an unsaved host): try the
+    /// local SSH agent if one is running, then ask the user for a password
+    /// or keyboard-interactive answers, like `ssh user@host` does.
+    Interactive,
 }
 
 #[derive(Clone)]
@@ -585,6 +589,16 @@ pub async fn authenticate<H: Handler>(
             authenticate_publickey_smart(handle, username, key_pair).await?
         }
         SshAuth::Agent => authenticate_agent(handle, username).await?,
+        // An agent that is missing, empty or refuses to sign is not an
+        // error here: fall back to asking the user. `none` auth returns the
+        // methods the server offers.
+        SshAuth::Interactive => match authenticate_agent(handle, username).await {
+            Ok(res) => res,
+            Err(_) => handle
+                .authenticate_none(username)
+                .await
+                .map_err(|e| format!("Auth error: {e}"))?,
+        },
     };
 
     let (remaining, partial_success) = match first {
@@ -609,16 +623,23 @@ pub async fn authenticate<H: Handler>(
         SshAuth::Agent => {
             "SSH agent key rejected by server (is its public key in authorized_keys?)".to_string()
         }
+        SshAuth::Interactive => {
+            "The server offers no password or keyboard-interactive login (it may require an SSH key)"
+                .to_string()
+        }
     };
     let Some(app) = app else { return Err(primary_rejected) };
     if !remaining.contains(&MethodKind::KeyboardInteractive) {
+        if matches!(auth, SshAuth::Interactive) && remaining.contains(&MethodKind::Password) {
+            return authenticate_prompted_password(handle, app, target, username).await;
+        }
         return Err(primary_rejected);
     }
 
     let mut stored_password = match auth {
         SshAuth::Password(p) => Some(p.clone()),
         SshAuth::PrivateKey { .. } => None,
-        SshAuth::Agent => None,
+        SshAuth::Agent | SshAuth::Interactive => None,
     };
     let kbd_err = |e: russh::Error| format!("Keyboard-interactive auth error: {e}");
     let mut reply = handle
@@ -632,6 +653,17 @@ pub async fn authenticate<H: Handler>(
     loop {
         let (name, instructions, prompts) = match reply {
             KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            // Rejected before asking anything: the server offers
+            // keyboard-interactive but has nothing behind it (e.g. sshd
+            // without PAM). Like OpenSSH, fall back to `password` for a host
+            // with no stored credential.
+            KeyboardInteractiveAuthResponse::Failure { remaining_methods, partial_success: false }
+                if last_prompt.is_none()
+                    && matches!(auth, SshAuth::Interactive)
+                    && remaining_methods.contains(&MethodKind::Password) =>
+            {
+                return authenticate_prompted_password(handle, app, target, username).await;
+            }
             KeyboardInteractiveAuthResponse::Failure { .. } => {
                 return Err(kbd_failure_message(last_prompt.as_deref()))
             }
@@ -672,6 +704,58 @@ pub async fn authenticate<H: Handler>(
             .await
             .map_err(kbd_err)?;
     }
+}
+
+/// How many times an unsaved host's password may be retyped, like OpenSSH's
+/// default `NumberOfPasswordPrompts`.
+const PASSWORD_PROMPT_ATTEMPTS: usize = 3;
+
+/// `password` auth for a host with no stored password: ask the user through
+/// the same dialog as keyboard-interactive prompts, and let them retry a
+/// mistyped password.
+async fn authenticate_prompted_password<H: Handler>(
+    handle: &mut Handle<H>,
+    app: &AppHandle,
+    target: &str,
+    username: &str,
+) -> Result<(), String> {
+    for attempt in 0..PASSWORD_PROMPT_ATTEMPTS {
+        let instructions = if attempt == 0 {
+            String::new()
+        } else {
+            "Permission denied, please try again.".to_string()
+        };
+        let mut answers = ask_auth_prompt(
+            app,
+            AuthPromptPayload {
+                request_id: uuid::Uuid::new_v4().to_string(),
+                target: target.to_string(),
+                name: String::new(),
+                instructions,
+                prompts: vec![AuthPromptField {
+                    prompt: "Password:".to_string(),
+                    echo: false,
+                }],
+            },
+        )
+        .await?;
+        let password = zeroize::Zeroizing::new(answers.pop().unwrap_or_default());
+        let res = handle
+            .authenticate_password(username, password.as_str())
+            .await
+            .map_err(|e| format!("Auth error: {e}"))?;
+        match res {
+            AuthResult::Success => return Ok(()),
+            AuthResult::Failure { partial_success: true, .. } => {
+                return Err(
+                    "Password accepted, but the server requires another authentication method"
+                        .to_string(),
+                )
+            }
+            AuthResult::Failure { .. } => {}
+        }
+    }
+    Err("Password rejected by server".to_string())
 }
 
 fn is_password_text(prompt: &str) -> bool {
