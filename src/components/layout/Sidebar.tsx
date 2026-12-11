@@ -134,7 +134,7 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
               {t("nav.settings")}
             </span>
             {hasUpdate && (
-              <span className="mr-2 rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--primary)] border border-[var(--primary)]/30 animate-pulse">
+              <span className="mr-2 rounded bg-[var(--primary)]/15 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-[var(--primary)] border border-[var(--primary)]/30">
                 {t("nav.update")}
               </span>
             )}
@@ -150,8 +150,10 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
                   size={18}
                   className={isUnlocked ? "text-[var(--primary)]" : "text-[var(--text-muted)]"}
                 />
+                {/* Static on purpose: an endless CSS animation here keeps the webview
+                    rendering every frame for as long as the sidebar is shown. */}
                 {isUnlocked && (
-                  <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
+                  <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[var(--primary)]" />
                 )}
               </div>
               <span className="ml-2 text-[11px] font-semibold text-[var(--text-primary)] truncate">
@@ -169,10 +171,7 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
                 title={`Update available: v${latestVersion}. Click to open release page.`}
                 className="group/upd flex items-center gap-1 font-mono text-[10px] text-[var(--primary)] hover:underline cursor-pointer font-semibold transition-colors"
               >
-                <span className="relative flex h-1.5 w-1.5">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--primary)] opacity-75" />
-                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-[var(--primary)]" />
-                </span>
+                <span className="inline-flex rounded-full h-1.5 w-1.5 bg-[var(--primary)]" />
                 <span>Update v{latestVersion}</span>
                 <ArrowUpCircle size={10} className="shrink-0 group-hover/upd:translate-y-[-1px] transition-transform" />
               </button>

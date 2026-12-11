@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer fail with "No route to host" (error 65) when the app is opened from
   Finder or the Dock. If the permission is denied, the error now explains
   where to allow it. (#80, part of #71)
+- **High CPU usage while idle** — the pulsing "vault unlocked" and update
+  indicators in the sidebar kept the app redrawing continuously, even with
+  nothing open. They are now static. (#88)
 
 ### Security
 
