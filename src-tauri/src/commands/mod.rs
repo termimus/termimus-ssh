@@ -632,6 +632,59 @@ pub async fn ssh_connect(
     result
 }
 
+/// Where a Quick Connect session to an unsaved host connects.
+#[derive(Debug, Deserialize)]
+pub struct AdhocTarget {
+    pub address: String,
+    pub port: u16,
+    pub username: String,
+}
+
+/// Quick Connect to a host that is not saved: there is no host row and no
+/// stored credential, so the login uses the SSH agent if one is running and
+/// otherwise asks the user for a password (or keyboard-interactive answers).
+/// Host key verification goes through `SshClientHandler` like every
+/// connection.
+#[tauri::command]
+pub async fn ssh_connect_adhoc(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    target: AdhocTarget,
+    cols: u16,
+    rows: u16,
+) -> Result<(), String> {
+    let address = target.address.trim().to_string();
+    let username = target.username.trim().to_string();
+    let port = target.port;
+    if address.is_empty() {
+        return Err("No host address given".to_string());
+    }
+    if username.is_empty() {
+        return Err("No username given".to_string());
+    }
+    if port == 0 {
+        return Err("Invalid port".to_string());
+    }
+
+    state
+        .ssh
+        .connect(
+            app,
+            state.db.clone(),
+            session_id,
+            None,
+            address,
+            port,
+            username,
+            crate::ssh::SshAuth::Interactive,
+            cols,
+            rows,
+            None,
+        )
+        .await
+}
+
 #[tauri::command]
 pub async fn ssh_write(
     state: State<'_, AppState>,

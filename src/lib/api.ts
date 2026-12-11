@@ -321,6 +321,13 @@ export const api = {
     cols: number,
     rows: number,
   ) => invoke<void>("ssh_connect", { hostId, sessionId, cols, rows }),
+  /** Quick Connect to a host that is not saved; the login asks for a password. */
+  connectSshAdhoc: (
+    sessionId: string,
+    target: { address: string; port: number; username: string },
+    cols: number,
+    rows: number,
+  ) => invoke<void>("ssh_connect_adhoc", { sessionId, target, cols, rows }),
   writeSsh: (sessionId: string, data: number[]) =>
     invoke<void>("ssh_write", { sessionId, data }),
   resizeSsh: (sessionId: string, cols: number, rows: number) =>

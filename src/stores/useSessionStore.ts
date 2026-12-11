@@ -33,6 +33,24 @@ export interface SshTab {
   connecting: boolean;
   error?: string;
   isLocal?: boolean;
+  /** Set for a Quick Connect session to a host that is not saved: there is
+   * no host record to look up, so the tab carries where to connect. */
+  adhoc?: AdhocTarget;
+}
+
+/** Id prefix Quick Connect gives to a host that is not saved. */
+export const ADHOC_HOST_PREFIX = "adhoc-";
+
+export interface AdhocTarget {
+  address: string;
+  port: number;
+  username: string;
+}
+
+function adhocTargetOf(host: Host): AdhocTarget | undefined {
+  return host.id.startsWith(ADHOC_HOST_PREFIX)
+    ? { address: host.address, port: host.port, username: host.username }
+    : undefined;
 }
 
 export type DropZone = "left" | "right" | "top" | "bottom" | "center";
@@ -172,6 +190,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       hostId: host.id,
       hostLabel: host.label,
       hostAddress: `${host.username}@${host.address}`,
+      adhoc: adhocTargetOf(host),
       connected: false,
       connecting: true,
     };
@@ -236,6 +255,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       hostId: host.id,
       hostLabel: host.label,
       hostAddress: `${host.username}@${host.address}`,
+      adhoc: adhocTargetOf(host),
       connected: false,
       connecting: true,
     };
@@ -481,6 +501,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         hostId: host.id,
         hostLabel: host.label,
         hostAddress: `${host.username}@${host.address}`,
+        adhoc: adhocTargetOf(host),
         connected: false,
         connecting: true,
       };

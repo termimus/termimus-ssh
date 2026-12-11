@@ -2,12 +2,42 @@ import { useState, useMemo, useEffect } from "react";
 import { Zap, Server, Plus, X, Terminal, Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useHostStore } from "../../stores/useHostStore";
-import { useSessionStore } from "../../stores/useSessionStore";
+import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { Host } from "../../lib/api";
 
 // openSession is a single stable action reference; selecting it directly avoids
 // subscribing this modal to unrelated useSessionStore state changes.
+
+/**
+ * Splits Quick Connect input of the form `[user@]host[:port]`. IPv6
+ * addresses are accepted bare (`fe80::1`, no port) or in brackets
+ * (`[fe80::1]:2222`). The user defaults to root and the port to 22.
+ */
+function parseAdhocTarget(input: string): { username: string; address: string; port: number } {
+  let rest = input;
+  let username = "root";
+  const at = rest.lastIndexOf("@");
+  if (at !== -1) {
+    username = rest.slice(0, at) || username;
+    rest = rest.slice(at + 1);
+  }
+
+  let address = rest;
+  let portText = "";
+  const bracketed = /^\[([^\]]+)\](?::(\d*))?$/.exec(rest);
+  if (bracketed) {
+    address = bracketed[1];
+    portText = bracketed[2] ?? "";
+  } else if (rest.indexOf(":") === rest.lastIndexOf(":") && rest.includes(":")) {
+    // Exactly one colon: host:port. Two or more is a bare IPv6 address.
+    [address, portText] = rest.split(":");
+  }
+
+  const parsedPort = parseInt(portText, 10);
+  const port = parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 22;
+  return { username, address: address.trim(), port };
+}
 
 interface QuickConnectModalProps {
   isOpen: boolean;
@@ -94,24 +124,12 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
       return;
     }
 
-    // Otherwise parse ad-hoc: [username@]hostname[:port]
-    let username = "root";
-    let address = val;
-    let port = 22;
-
-    if (address.includes("@")) {
-      const parts = address.split("@");
-      username = parts[0];
-      address = parts[1];
-    }
-    if (address.includes(":")) {
-      const parts = address.split(":");
-      address = parts[0];
-      port = parseInt(parts[1], 10) || 22;
-    }
+    // Otherwise connect to an unsaved host: [username@]hostname[:port]
+    const { username, address, port } = parseAdhocTarget(val);
+    if (!address) return;
 
     const tempHost: Host = {
-      id: `adhoc-${Date.now()}`,
+      id: `${ADHOC_HOST_PREFIX}${Date.now()}`,
       label: `${username}@${address}`,
       address,
       port,

@@ -20,8 +20,8 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { api } from "../../lib/api";
-import { useSessionStore } from "../../stores/useSessionStore";
+import { api, type Host } from "../../lib/api";
+import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useHostStore } from "../../stores/useHostStore";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useTerminalThemeStore } from "../../stores/useTerminalThemeStore";
@@ -694,6 +694,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
   const host = useHostStore((s) => s.hosts.find((h) => h.id === hostId));
   const tab = useSessionStore((s) => s.tabs.find((t) => t.id === sessionId));
   const isLocal = sessionId.startsWith("local-") || Boolean(tab?.isLocal);
+  const adhoc = tab?.adhoc;
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [logs, setLogs] = useState<ConnectionLog[]>(
@@ -760,6 +761,26 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     };
   }, [contextMenu]);
 
+  // The host a split of this session connects to: the saved host, or for a
+  // Quick Connect session to an unsaved host, the same ad-hoc target.
+  const splitTargetHost = (): Host | undefined => {
+    const saved = useHostStore.getState().hosts.find((h) => h.id === hostId);
+    if (saved || !tab?.adhoc) return saved;
+    const { address, port, username } = tab.adhoc;
+    const now = new Date().toISOString();
+    return {
+      id: `${ADHOC_HOST_PREFIX}${Date.now()}`,
+      label: `${username}@${address}`,
+      address,
+      port,
+      username,
+      auth_method: "password",
+      tags: ["quick"],
+      created_at: now,
+      updated_at: now,
+    };
+  };
+
   const handleSplitRight = () => {
     const { rootPane, splitPane, openSessionInSplit, openLocalSessionInSplit } = useSessionStore.getState();
     if (!rootPane) return;
@@ -775,8 +796,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       openLocalSessionInSplit(pane.id, "row", "second");
       return;
     }
-    const hosts = useHostStore.getState().hosts;
-    const targetHost = hosts.find((h) => h.id === hostId);
+    const targetHost = splitTargetHost();
     if (targetHost) {
       openSessionInSplit(targetHost, pane.id, "row", "second");
     }
@@ -797,8 +817,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       openLocalSessionInSplit(pane.id, "column", "second");
       return;
     }
-    const hosts = useHostStore.getState().hosts;
-    const targetHost = hosts.find((h) => h.id === hostId);
+    const targetHost = splitTargetHost();
     if (targetHost) {
       openSessionInSplit(targetHost, pane.id, "column", "second");
     }
@@ -828,7 +847,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
       const initialLog: ConnectionLog = {
         step: 1,
-        message: `Initiating connection to ${host?.address || "server"}...`,
+        message: `Initiating connection to ${host?.address || adhoc?.address || "server"}...`,
         timestamp: new Date().toISOString(),
         isError: false,
       };
@@ -846,8 +865,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       setCurrentStep(1);
       setLogs([initialLog]);
 
-      api
-        .connectSsh(hostId, sessionId, cols, rows)
+      const connect = adhoc
+        ? api.connectSshAdhoc(sessionId, adhoc, cols, rows)
+        : api.connectSsh(hostId, sessionId, cols, rows);
+      connect
         .then(() => {
           const entry = terminalPool.get(sessionId);
           if (entry) {
@@ -871,7 +892,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           termRef.current?.write(`\r\n\x1b[31mFailed to connect: ${errStr}\x1b[0m\r\n`);
         });
     },
-    [hostId, sessionId, host, setConnected, setError, isLocal]
+    [hostId, sessionId, host, adhoc, setConnected, setError, isLocal]
   );
 
   useEffect(() => {

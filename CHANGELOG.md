@@ -42,6 +42,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as root) no longer shift the cursor or garble line editing. (#90)
 - **IP highlighting** — clock times like `14:41:16` are no longer highlighted
   as IPv6 addresses. (#89)
+- **Quick Connect to unsaved hosts** — typing an address such as
+  `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
+  instead of failing with "Host not found". Termimus uses your SSH agent if
+  one is running and otherwise asks for the password. (closes #94)
 
 ### Security
 

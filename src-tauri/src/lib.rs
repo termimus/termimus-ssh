@@ -56,6 +56,7 @@ pub fn run() {
             commands::folder_save,
             commands::folder_delete,
             commands::ssh_connect,
+            commands::ssh_connect_adhoc,
             commands::ssh_write,
             commands::ssh_resize,
             commands::ssh_disconnect,
