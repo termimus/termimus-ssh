@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Russian interface** — choose Русский in Settings → General to use Termimus in Russian.
+
 - **Nested host groups** — groups can now contain subgroups, to any depth.
   Create one with New Group from inside a group or with New Subgroup from a
   group's context menu, and move a group by choosing its Parent Group in
