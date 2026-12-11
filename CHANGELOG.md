@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **High CPU usage while idle** — the pulsing "vault unlocked" and update
   indicators in the sidebar kept the app redrawing continuously, even with
   nothing open. They are now static. (#88)
+- **Prompts with emoji** — the terminal now uses the same character widths as
+  remote shells, so prompts containing emoji such as ⚡ (zsh's agnoster theme
+  as root) no longer shift the cursor or garble line editing. (#90)
 
 ### Security
 
