@@ -410,6 +410,7 @@ async fn connect_ssh(
         port,
         db,
         forwarded_tcpip,
+        app: Some(app.clone()),
     };
     let socket = match tokio::net::TcpStream::connect((address, port)).await {
         Ok(s) => {

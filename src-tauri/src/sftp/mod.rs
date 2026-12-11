@@ -71,6 +71,7 @@ impl SftpManager {
             port,
             db,
             forwarded_tcpip: None,
+            app: Some(app.clone()),
         };
         let socket = match tokio::net::TcpStream::connect((address.as_str(), port)).await {
             Ok(s) => {

@@ -80,6 +80,17 @@ export const terminalZh: typeof terminalEn = {
     codeHint: "打开身份验证器应用并输入当前验证码。",
     answerPlaceholder: "输入您的回答",
   },
+  hostKeyChanged: {
+    title: "主机密钥已更改",
+    description:
+      "此服务器提供的身份密钥与您之前信任的不同，因此连接已被中止。这可能是因为服务器重装或重新生成了密钥，但也可能意味着有人正在拦截连接。",
+    trustedKey: "已信任的密钥（自 {{date}}）",
+    presentedKey: "当前提供的密钥",
+    advice:
+      "仅在您预期此更改时才信任新密钥，最好先与服务器管理员核对指纹。然后点击“重试”重新连接。",
+    keepOld: "保留旧密钥",
+    trustNew: "信任新密钥",
+  },
   broadcastBanner: {
     active: "互联已启用：",
     mirrored: "按键将同步到 {{count}} 个分屏终端",

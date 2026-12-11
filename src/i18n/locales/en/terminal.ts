@@ -78,6 +78,17 @@ export const terminalEn = {
     codeHint: "Open your authenticator app and enter the current code.",
     answerPlaceholder: "Type your answer",
   },
+  hostKeyChanged: {
+    title: "Host key has changed",
+    description:
+      "This server presented a different identity key than the one you trusted before, so the connection was stopped. This can happen after the server was reinstalled or its keys were regenerated, but it can also mean someone is intercepting the connection.",
+    trustedKey: "Trusted key (since {{date}})",
+    presentedKey: "Key presented now",
+    advice:
+      "Only trust the new key if you expected this change, ideally after checking the fingerprint with the server's administrator. Then press Retry to reconnect.",
+    keepOld: "Keep old key",
+    trustNew: "Trust new key",
+  },
   broadcastBanner: {
     active: "Interconnection Active:",
     mirrored: "Keystrokes are mirrored to {{count}} split terminals",
