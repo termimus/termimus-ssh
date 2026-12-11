@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useTranslation } from "react-i18next";
@@ -926,6 +927,13 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+
+      // Unicode 11 character widths, matching what remote shells (glibc
+      // wcwidth) assume. With xterm's default Unicode 6 table, emoji such as
+      // the ⚡ in zsh's agnoster root prompt take 1 cell here but 2 in zsh,
+      // which shifts the cursor and garbles line editing on that prompt.
+      term.loadAddon(new Unicode11Addon());
+      term.unicode.activeVersion = "11";
 
       const searchAddon = new SearchAddon({
         highlightLimit: 2000,

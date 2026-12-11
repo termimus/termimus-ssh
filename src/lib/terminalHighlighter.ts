@@ -1,4 +1,4 @@
-import type { Terminal, IMarker, IDecoration } from "@xterm/xterm";
+import type { Terminal, IMarker, IDecoration, IBufferLine, IBufferCell } from "@xterm/xterm";
 import {
   HIGHLIGHT_PATTERNS,
   type HighlightKey,
@@ -13,6 +13,28 @@ export interface HighlighterConfig {
 const MAX_LINE_LENGTH = 2000;
 const MAX_DECORATIONS_PER_SCAN = 200;
 const SCAN_DEBOUNCE_MS = 150;
+
+/**
+ * Column at which each UTF-16 index of `line.translateToString(true)` starts,
+ * plus the column just past the last one (index `length`). A wide character
+ * (CJK, emoji) spans two columns but one string index; its trailing
+ * zero-width cell produces no text.
+ */
+function stringIndexToColumn(line: IBufferLine, length: number, cell: IBufferCell): number[] {
+  const columns: number[] = [];
+  let end = 0;
+  for (let x = 0; x < line.length && columns.length < length; x++) {
+    if (!line.getCell(x, cell)) break;
+    const width = cell.getWidth();
+    if (width === 0) continue;
+    // translateToString renders an empty cell as one space.
+    const units = cell.getChars().length || 1;
+    for (let i = 0; i < units; i++) columns.push(x);
+    end = x + width;
+  }
+  columns.push(end);
+  return columns;
+}
 
 /** xterm decorations only accept #RRGGBB — strip alpha / expand shorthand. */
 function toRgbHex(color: string): string | undefined {
@@ -144,6 +166,7 @@ export class TerminalHighlighter {
     if (!rows || rows <= 0) return;
 
     const cursorAbsoluteLine = buffer.baseY + buffer.cursorY;
+    const nullCell = buffer.getNullCell();
     let created = 0;
 
     for (let row = 0; row < rows; row++) {
@@ -158,6 +181,12 @@ export class TerminalHighlighter {
         continue;
       }
       if (!text || text.length > MAX_LINE_LENGTH) continue;
+
+      // Regex indices are string offsets; decorations need cell columns.
+      // They differ after wide characters (CJK, emoji), so map lazily.
+      let columns: number[] | null = null;
+      const columnOf = (index: number) =>
+        (columns ??= stringIndexToColumn(line, text.length, nullCell))[index];
 
       // Track claimed cell ranges so higher-priority matches win overlaps.
       const claimed: Array<{ start: number; end: number }> = [];
@@ -194,8 +223,8 @@ export class TerminalHighlighter {
           try {
             const decoration = term.registerDecoration({
               marker,
-              x: start,
-              width: end - start,
+              x: columnOf(start),
+              width: columnOf(end) - columnOf(start),
               foregroundColor: color,
               layer: "top",
             });

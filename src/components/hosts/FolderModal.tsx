@@ -1,19 +1,57 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { X, FolderPlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 import { useHostStore } from "../../stores/useHostStore";
+import { CustomSelect } from "../ui/CustomSelect";
+import { buildFolderTree, flattenFolderTree } from "../../lib/folderTree";
 
 export function FolderModal() {
   const { t } = useTranslation();
-  const { isFolderModalOpen, editingFolder, closeFolderModal, saveFolder } = useHostStore();
+  const { isFolderModalOpen, editingFolder, defaultParentFolderId, folders, closeFolderModal, saveFolder } =
+    useHostStore(
+      useShallow((s) => ({
+        isFolderModalOpen: s.isFolderModalOpen,
+        editingFolder: s.editingFolder,
+        defaultParentFolderId: s.defaultParentFolderId,
+        folders: s.folders,
+        closeFolderModal: s.closeFolderModal,
+        saveFolder: s.saveFolder,
+      }))
+    );
   const [name, setName] = useState("");
+  const [parentId, setParentId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const tree = useMemo(() => buildFolderTree(folders), [folders]);
+
   useEffect(() => {
     setName(editingFolder?.name ?? "");
+    // Use the effective parent, not the stored one: a missing parent or a
+    // cycle would make the backend reject the save, even for a plain rename.
+    setParentId(editingFolder ? tree.parentOf(editingFolder.id) ?? "" : defaultParentFolderId ?? "");
     setError(null);
-  }, [editingFolder, isFolderModalOpen]);
+    // `tree` is left out on purpose: a sync refreshing folders must not reset
+    // what the user has picked while the modal is open.
+  }, [editingFolder, defaultParentFolderId, isFolderModalOpen]);
+
+  // ...but if a sync removes the picked parent, fall back to the top level
+  // rather than letting the save fail.
+  useEffect(() => {
+    if (parentId && !tree.byId.has(parentId)) setParentId("");
+  }, [tree, parentId]);
+
+  // A group can't be moved inside itself or one of its own subgroups.
+  const parentOptions = useMemo(() => {
+    const excluded = editingFolder ? tree.descendantIds(editingFolder.id) : new Set<string>();
+    return [
+      { value: "", label: t("hosts.folderModal.parentNone") },
+      ...flattenFolderTree(tree)
+        .filter(({ folder }) => !excluded.has(folder.id))
+        .map(({ folder }) => ({ value: folder.id, label: tree.pathLabel(folder.id) })),
+    ];
+  }, [tree, editingFolder, t]);
 
   if (!isFolderModalOpen) return null;
 
@@ -28,7 +66,7 @@ export function FolderModal() {
 
     setSubmitting(true);
     try {
-      await saveFolder(name.trim(), editingFolder?.parent_id ?? undefined, editingFolder?.id);
+      await saveFolder(name.trim(), parentId || undefined, editingFolder?.id);
       closeFolderModal();
     } catch (err) {
       setError(String(err));
@@ -73,6 +111,18 @@ export function FolderModal() {
               onChange={(e) => setName(e.target.value)}
               placeholder={t("hosts.folderModal.namePlaceholder")}
               className="w-full rounded-md border border-[var(--border)] bg-[var(--canvas)] px-3 py-2 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:border-[var(--primary)] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs font-medium text-[var(--text-muted)]">
+              {t("hosts.folderModal.parentField")}
+            </label>
+            <CustomSelect
+              value={parentId}
+              onChange={setParentId}
+              options={parentOptions}
+              searchable={parentOptions.length > 8}
             />
           </div>
 
