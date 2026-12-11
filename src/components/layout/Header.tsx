@@ -536,7 +536,7 @@ export function Header({
                 <span className="truncate flex-1 min-w-0 text-center leading-none translate-y-[1px]">{displayLabel}</span>
 
                 {broadcastGroupIds.includes(group.id) && (
-                  <span title="Input Broadcast Active (Interconnected)" className="flex items-center shrink-0">
+                  <span title={t("nav.syncInputActive")} className="flex items-center shrink-0">
                     <Radio
                       size={11}
                       className="text-[var(--primary)] animate-pulse shrink-0"
@@ -568,7 +568,7 @@ export function Header({
           <button
             data-tauri-drag-region="false"
             onClick={() => setIsQuickConnectOpen(true)}
-            title={`New connection / Quick connect (${isMac ? "⌘K" : "Ctrl+K"})`}
+            title={`${t("nav.quickConnect")} (${isMac ? "⌘K" : "Ctrl+K"})`}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-container)] hover:text-[var(--primary)] transition-colors"
           >
             <Plus size={14} />
@@ -587,7 +587,7 @@ export function Header({
             type="button"
             data-tauri-drag-region="false"
             onClick={lockApp}
-            title="Lock App"
+            title={t("vault.lockVault")}
             className="flex h-7 w-7 items-center justify-center rounded-md mr-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container)] transition-colors cursor-pointer"
           >
             <Lock size={13} />
