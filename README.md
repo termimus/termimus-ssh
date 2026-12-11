@@ -94,7 +94,7 @@ Prebuilt installers for every release are published automatically to the **[GitH
 
 ### 🌐 Multi-Language Support (i18n)
 - **Complete Localization**: Full UI internationalization covering all features, toolbars, tables, modals, and settings.
-- **Available Languages**: English (`en`), Bahasa Indonesia (`id`), and Chinese (Simplified, `zh`), with English set as default.
+- **Available Languages**: English (`en`), Bahasa Indonesia (`id`), Russian (`ru`), and Chinese (Simplified, `zh`), with English set as default.
 - **Instant 1-Click Switching**: Switch languages in real-time from **Settings → General** without restarting the application or terminating active SSH sessions.
 - **Persistent Preferences**: Language preference is securely preserved across app launches.
 
@@ -310,7 +310,7 @@ Want to contribute a new language (e.g. Japanese `ja`, Spanish `es`, German `de`
    > 💡 *TypeScript will automatically check that all translation keys match the source schema during `bun run build`.*
 
 3. **Register the language in `src/i18n/index.ts`**:
-   Import your locale and add its configuration to `SUPPORTED_LANGUAGES`:
+   Import your locale, add it to `resources`, and register it in `SUPPORTED_LANGUAGES`:
    ```ts
    export const SUPPORTED_LANGUAGES = [
      { code: "en", label: "English", nativeName: "English" },

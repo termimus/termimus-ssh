@@ -9,11 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Russian interface** — choose Русский in Settings → General to use Termimus
+  in Russian. The Quick Connect dialog, update notice and lock screen are now
+  translated in every language too. (#97)
+
+- **Nested host groups** — groups can now contain subgroups, to any depth.
+  Create one with New Group from inside a group or with New Subgroup from a
+  group's context menu, and move a group by choosing its Parent Group in
+  Edit Group. A breadcrumb shows where you are, host counts include
+  subgroups, and searching inside a group also finds hosts in its subgroups.
+  (#95, part of #87)
+
+### Changed
+
+- **Deleting a group** now moves its hosts and subgroups up to the parent
+  group instead of to Ungrouped.
+
 ### Fixed
 
+- **macOS: connections to local network hosts** — Termimus now asks for the
+  macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
+  longer fail with "No route to host" (error 65) when the app is opened from
+  Finder or the Dock. If the permission is denied, the error now explains
+  where to allow it. (#80, part of #71)
 - **High CPU usage while idle** — the pulsing "vault unlocked" and update
   indicators in the sidebar kept the app redrawing continuously, even with
-  nothing open. They are now static.
+  nothing open. They are now static. (#88)
+
+### Security
+
+- **Dependency updates** — updated the SSH library and its RSA
+  implementation to fix a timing side channel that could leak RSA private
+  key material (Marvin Attack), and updated a cookie library used by the app
+  framework.
 
 ## [0.10.0] - 2026-11-26
 
