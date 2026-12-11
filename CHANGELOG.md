@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Finder or the Dock. If the permission is denied, the error now explains
   where to allow it. (#80, part of #71)
 
+### Security
+
+- **Dependency updates** — updated the SSH library and its RSA
+  implementation to fix a timing side channel that could leak RSA private
+  key material (Marvin Attack), and updated a cookie library used by the app
+  framework.
+
 ## [0.10.0] - 2026-11-26
 
 ### Added
