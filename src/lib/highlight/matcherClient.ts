@@ -3,12 +3,14 @@
 // announces), the worker is killed and the batch retried; if the same rule
 // runs over again, it is paused, so a catastrophic regex can never freeze
 // the UI while a one-off slow batch does not switch a rule off. Paused
-// rules can be resumed, and subscribers hear about every change. Starting the worker (loading its module)
-// has its own, longer budget, and the per-rule timer only runs once the
-// worker has said it is ready. Failures resolve to `null`, never to
-// "no matches", so callers do not cache them. When a worker cannot be
-// created or does not load, the client waits (1 s, doubling up to 60 s)
-// before creating another one, and answers `null` at once meanwhile.
+// rules can be resumed, and subscribers hear about every change.
+//
+// Starting the worker (loading its module) has its own, longer budget, and
+// the per-rule timer only runs once the worker has said it is ready. When a
+// worker cannot be created or does not load, the client waits (1 s,
+// doubling up to 60 s) before creating another one and answers `null` at
+// once meanwhile. Failures resolve to `null`, never to "no matches", so
+// callers do not cache them.
 import type { MatcherRequest, MatcherResponse } from "./matcher.worker";
 import type { MatchRule, Span } from "./types";
 

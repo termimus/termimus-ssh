@@ -83,6 +83,8 @@ export class TerminalHighlighter {
   private inFlight = false;
   /** A scan was due while the request ran: scan again once it is back. */
   private rescanAfterFlight = false;
+  /** Bumped when the matcher pauses or resumes a rule. */
+  private pausedEpoch = 0;
   private attached = false;
 
   private readonly matcher: Matcher;
@@ -117,6 +119,7 @@ export class TerminalHighlighter {
     const unsubscribe = this.matcher.subscribe?.(() => {
       // A rule was paused or resumed: cached spans were computed with the
       // old set of rules.
+      this.pausedEpoch++;
       this.spanCache.clear();
       this.refresh();
     });
@@ -239,6 +242,7 @@ export class TerminalHighlighter {
 
     const misses = [...new Set(lines.map((l) => l.text).filter((t) => !this.cacheGet(t)))];
     if (misses.length > 0) {
+      const epoch = this.pausedEpoch;
       this.inFlight = true;
       let results: Span[][] | null;
       try {
@@ -252,7 +256,7 @@ export class TerminalHighlighter {
         // Spans for a text stay valid while the rules are the same, however
         // much output arrived meanwhile: keep them, or under continuous
         // output every reply would be dropped before it is used.
-        if (this.ruleSet?.key === ruleSet.key) {
+        if (this.ruleSet?.key === ruleSet.key && this.pausedEpoch === epoch) {
           misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
         }
       } else {

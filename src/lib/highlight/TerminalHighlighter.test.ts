@@ -194,3 +194,30 @@ test("a terminal has at most one matcher request in flight, so a slow matcher's 
   expect(maxInFlight).toBe(1);
   expect(t.decorations.length).toBeGreaterThan(0);
 });
+
+test("a reply computed before a rule was resumed is not cached", async () => {
+  const t = fakeTerminal(["an error here"]);
+  const listeners = new Set<() => void>();
+  const matcher = {
+    calls: 0,
+    async match(lines: string[], rules: Parameters<Matcher["match"]>[1]) {
+      matcher.calls++;
+      if (matcher.calls === 1) {
+        // the rule set changes while this request runs
+        await sleep(30);
+        for (const listener of listeners) listener();
+        await sleep(30);
+      }
+      return matchLines(lines, rules);
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  highlighter = new TerminalHighlighter(t.term, config, { matcher });
+  highlighter.attach();
+  await sleep(300);
+  // the first reply was stale, so the same text is matched again
+  expect(matcher.calls).toBe(2);
+});
