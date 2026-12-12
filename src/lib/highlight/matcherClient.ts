@@ -1,7 +1,9 @@
 // Main-thread side of the matcher worker, with a watchdog: if one rule runs
 // longer than the budget (the timer restarts at every rule the worker
-// announces), the worker is killed and that rule paused, so a catastrophic
-// regex can never freeze the UI. Starting the worker (loading its module)
+// announces), the worker is killed and the batch retried; if the same rule
+// runs over again, it is paused, so a catastrophic regex can never freeze
+// the UI while a one-off slow batch does not switch a rule off. Paused
+// rules can be resumed, and subscribers hear about every change. Starting the worker (loading its module)
 // has its own, longer budget, and the per-rule timer only runs once the
 // worker has said it is ready. Failures resolve to `null`, never to
 // "no matches", so callers do not cache them. When a worker cannot be
@@ -20,6 +22,8 @@ interface Job {
   rules: MatchRule[];
   resolve: (spans: Span[][] | null) => void;
   attempt: number;
+  /** Rule that ran over the budget on the first attempt. */
+  suspect?: string;
 }
 
 export interface MatcherClientOptions {
@@ -36,7 +40,9 @@ export interface MatcherClientOptions {
 
 export class MatcherClient {
   private readonly opts: MatcherClientOptions;
-  private readonly paused = new Set<string>();
+  /** Replaced (never mutated) on change, so it works as a React snapshot. */
+  private paused: ReadonlySet<string> = new Set();
+  private readonly listeners = new Set<() => void>();
   private worker: Worker | null = null;
   /** The current worker has loaded (sent "ready" or any other message). */
   private ready = false;
@@ -59,6 +65,34 @@ export class MatcherClient {
 
   get pausedRules(): ReadonlySet<string> {
     return this.paused;
+  }
+
+  /** Called whenever a rule is paused or resumed. Returns an unsubscribe. */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  resume(ruleId: string): void {
+    if (!this.paused.has(ruleId)) return;
+    const next = new Set(this.paused);
+    next.delete(ruleId);
+    this.setPaused(next);
+  }
+
+  resumeAll(): void {
+    if (this.paused.size > 0) this.setPaused(new Set());
+  }
+
+  private pause(ruleId: string): void {
+    if (this.paused.has(ruleId)) return;
+    this.setPaused(new Set([...this.paused, ruleId]));
+    this.opts.onRulePaused?.(ruleId);
+  }
+
+  private setPaused(next: ReadonlySet<string>): void {
+    this.paused = next;
+    for (const listener of [...this.listeners]) listener();
   }
 
   match(lines: string[], rules: MatchRule[]): Promise<Span[][] | null> {
@@ -196,7 +230,11 @@ export class MatcherClient {
     this.pump();
   }
 
-  /** Kills the worker; on timeout pauses the running rule and retries once. */
+  /**
+   * Kills the worker and retries the batch once. A rule that runs over the
+   * budget on both tries is paused, and the batch runs a third time
+   * without it.
+   */
   private restart(timedOut: boolean): void {
     this.clearTimer();
     this.clearStartupTimer();
@@ -204,13 +242,13 @@ export class MatcherClient {
     this.worker = null;
     const job = this.current;
     this.current = null;
-    if (timedOut && this.lastRule && !this.paused.has(this.lastRule)) {
-      this.paused.add(this.lastRule);
-      this.opts.onRulePaused?.(this.lastRule);
-    }
+    const slowRule = timedOut ? this.lastRule : null;
     if (job) {
-      if (job.attempt === 0) {
-        this.queue.unshift({ ...job, attempt: 1 });
+      if (slowRule && job.attempt === 1 && job.suspect === slowRule) {
+        this.pause(slowRule);
+        this.queue.unshift({ ...job, attempt: 2 });
+      } else if (job.attempt === 0) {
+        this.queue.unshift({ ...job, attempt: 1, suspect: slowRule ?? undefined });
       } else {
         job.resolve(null);
       }

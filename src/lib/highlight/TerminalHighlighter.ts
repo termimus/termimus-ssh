@@ -47,7 +47,7 @@ function resolveColor(ref: ColorRef | undefined, colors: TerminalSemanticColors)
 }
 
 /** What the highlighter needs from the matcher (replaceable in tests). */
-export type Matcher = Pick<MatcherClient, "match">;
+export type Matcher = Pick<MatcherClient, "match"> & Partial<Pick<MatcherClient, "subscribe">>;
 
 interface LiveDecoration {
   decoration: IDecoration;
@@ -110,6 +110,13 @@ export class TerminalHighlighter {
         this.schedule();
       })
     );
+    const unsubscribe = this.matcher.subscribe?.(() => {
+      // A rule was paused or resumed: cached spans were computed with the
+      // old set of rules.
+      this.spanCache.clear();
+      this.refresh();
+    });
+    if (unsubscribe) this.disposables.push({ dispose: unsubscribe });
     this.schedule();
   }
 

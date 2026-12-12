@@ -113,6 +113,9 @@ export const settingsId: typeof settingsEn = {
     highlightKeepColorsDesc: "Teks yang sudah diwarnai program (ls, ip -c) dibiarkan apa adanya.",
     highlightAltScreen: "Sorot di aplikasi layar penuh",
     highlightAltScreenDesc: "Juga sorot di dalam vim, less, htop, dan aplikasi serupa.",
+    highlightRulePaused: "Dijeda: pencocokan terlalu lama",
+    highlightRuleResume: "Lanjutkan",
+    highlightRulesSkipped: "Tidak didukung oleh WebView sistem ini, jadi dimatikan: {{rules}}",
     highlightRules: {
       mac: "Alamat MAC",
       ipv4: "Alamat IPv4",

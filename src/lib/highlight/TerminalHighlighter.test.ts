@@ -145,3 +145,30 @@ test("new output tries again after the failure retries stop", async () => {
   await sleep(250);
   expect(t.decorations.length).toBeGreaterThan(0);
 });
+
+test("pausing or resuming a rule drops cached spans and rescans", async () => {
+  const t = fakeTerminal(["an error here"]);
+  const listeners = new Set<() => void>();
+  const matcher = {
+    calls: 0,
+    async match(lines: string[], rules: Parameters<Matcher["match"]>[1]) {
+      matcher.calls++;
+      return matchLines(lines, rules);
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+  highlighter = new TerminalHighlighter(t.term, config, { matcher });
+  highlighter.attach();
+  await sleep(120);
+  expect(matcher.calls).toBe(1);
+  // Text is cached, so a plain rescan would not ask the matcher again.
+  for (const listener of listeners) listener();
+  await sleep(60);
+  expect(matcher.calls).toBe(2);
+  highlighter.detach();
+  highlighter = null;
+  expect(listeners.size).toBe(0);
+});

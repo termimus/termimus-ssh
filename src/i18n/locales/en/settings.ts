@@ -111,6 +111,9 @@ export const settingsEn = {
     highlightKeepColorsDesc: "Text that a program already colored (ls, ip -c) is left as is.",
     highlightAltScreen: "Highlight in full-screen apps",
     highlightAltScreenDesc: "Also highlight inside vim, less, htop and similar apps.",
+    highlightRulePaused: "Paused: took too long to match",
+    highlightRuleResume: "Resume",
+    highlightRulesSkipped: "Not supported by this system's WebView, so turned off: {{rules}}",
     highlightRules: {
       mac: "MAC address",
       ipv4: "IPv4 address",

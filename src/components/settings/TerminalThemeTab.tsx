@@ -1,7 +1,13 @@
+import { useSyncExternalStore } from "react";
 import { Palette, Type, Highlighter, RotateCcw, Check, Clipboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TERMINAL_THEMES } from "../../lib/terminalThemes";
-import { BUILTIN_PROFILES, DEFAULT_PROFILE_ID } from "../../lib/highlight/builtins";
+import {
+  BUILTIN_PROFILES,
+  BUILTIN_SKIPPED_RULES,
+  DEFAULT_PROFILE_ID,
+} from "../../lib/highlight/builtins";
+import { getMatcher } from "../../lib/highlight/matcherClient";
 import { resolveProfile } from "../../lib/highlight/resolve";
 import { ruleSource } from "../../lib/highlight/schema";
 import type { ColorRef } from "../../lib/highlight/types";
@@ -45,6 +51,10 @@ function Toggle({
 /** Rules of the built-in profile, listed as toggles in Settings. */
 const COMMON_RULES = resolveProfile(DEFAULT_PROFILE_ID, BUILTIN_PROFILES, new Set());
 
+/** Rules the matcher paused for running too long (app-wide). */
+const subscribePaused = (onChange: () => void) => getMatcher().subscribe(onChange);
+const pausedSnapshot = () => getMatcher().pausedRules;
+
 function colorOf(ref: ColorRef, semantic: TerminalSemanticColors): string {
   return ref.startsWith("#") ? ref : semantic[ref as keyof TerminalSemanticColors];
 }
@@ -56,8 +66,18 @@ export function TerminalThemeTab() {
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
   const highlight = useTerminalThemeStore((s) => s.highlight);
-  const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
-  const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
+  const storeSetHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
+  const storeSetBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
+  const pausedRules = useSyncExternalStore(subscribePaused, pausedSnapshot);
+  // Any change to highlighting gives paused rules another chance.
+  const setHighlightSettings: typeof storeSetHighlightSettings = (patch) => {
+    storeSetHighlightSettings(patch);
+    getMatcher().resumeAll();
+  };
+  const setBuiltinRuleEnabled: typeof storeSetBuiltinRuleEnabled = (id, enabled) => {
+    storeSetBuiltinRuleEnabled(id, enabled);
+    getMatcher().resumeAll();
+  };
   const resetDefaults = useTerminalThemeStore((s) => s.resetDefaults);
   const getTheme = useTerminalThemeStore((s) => s.getTheme);
   const theme = getTheme();
@@ -334,10 +354,26 @@ export function TerminalThemeTab() {
               />
             </div>
           ))}
+          {BUILTIN_SKIPPED_RULES.length > 0 && (
+            <p
+              className={`px-5 py-2.5 text-[10px] text-[var(--warning)] ${
+                highlight.enabled ? "" : "opacity-50"
+              }`}
+            >
+              {t("settings.terminal.highlightRulesSkipped", {
+                rules: BUILTIN_SKIPPED_RULES.map((id) => {
+                  const ruleId = id.slice(id.indexOf("/") + 1);
+                  return t(`settings.terminal.highlightRules.${ruleId}`, { defaultValue: ruleId });
+                }).join(", "),
+              })}
+            </p>
+          )}
           {COMMON_RULES.map((rule) => {
             const label = t(`settings.terminal.highlightRules.${rule.id}`, {
               defaultValue: rule.name ?? rule.id,
             });
+            const enabled = !highlight.disabledBuiltinRules.includes(rule.qualifiedId);
+            const paused = enabled && pausedRules.has(rule.qualifiedId);
             return (
               <div
                 key={rule.qualifiedId}
@@ -357,10 +393,22 @@ export function TerminalThemeTab() {
                         ? rule.examples.join("  ·  ")
                         : ruleSource(rule).slice(0, 64)}
                     </p>
+                    {paused && (
+                      <p className="text-[10px] text-[var(--warning)] flex items-center gap-2">
+                        {t("settings.terminal.highlightRulePaused")}
+                        <button
+                          type="button"
+                          onClick={() => getMatcher().resume(rule.qualifiedId)}
+                          className="font-semibold underline cursor-pointer hover:text-[var(--text-primary)]"
+                        >
+                          {t("settings.terminal.highlightRuleResume")}
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <Toggle
-                  checked={!highlight.disabledBuiltinRules.includes(rule.qualifiedId)}
+                  checked={enabled}
                   onChange={(v) => setBuiltinRuleEnabled(rule.qualifiedId, v)}
                   label={label}
                 />

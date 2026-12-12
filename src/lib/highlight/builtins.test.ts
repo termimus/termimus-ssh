@@ -37,8 +37,9 @@ test("a rule that does not compile drops only that rule, and is reported", () =>
       },
     ],
   };
-  const { profiles, errors } = loadProfiles([mixed]);
+  const { profiles, errors, skippedRules } = loadProfiles([mixed]);
   expect(profiles.get("bad")?.rules.map((r) => r.id)).toEqual(["fine"]);
+  expect(skippedRules).toEqual(["bad/r"]);
   expect(errors).toHaveLength(1);
   expect(errors[0]).toContain("bad/r");
 });

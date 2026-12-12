@@ -111,6 +111,9 @@ export const settingsRu = {
     highlightKeepColorsDesc: "Текст, который программа уже раскрасила (ls, ip -c), остаётся без изменений.",
     highlightAltScreen: "Подсветка в полноэкранных программах",
     highlightAltScreenDesc: "Подсвечивать также внутри vim, less, htop и похожих программ.",
+    highlightRulePaused: "Приостановлено: сопоставление заняло слишком много времени",
+    highlightRuleResume: "Возобновить",
+    highlightRulesSkipped: "Не поддерживается WebView этой системы, поэтому выключено: {{rules}}",
     highlightRules: {
       mac: "MAC-адрес",
       ipv4: "IPv4-адрес",

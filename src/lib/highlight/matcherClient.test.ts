@@ -282,3 +282,48 @@ test("a worker that never finishes starting yields null within the startup budge
   // a startup failure is not retried at once with another cold worker
   expect(created).toBe(1);
 });
+
+test("a rule that is slow once is retried, not paused", async () => {
+  let requests = 0;
+  client = new MatcherClient({
+    createWorker: fake((msg, emit) => {
+      emit({ type: "rule", reqId: msg.reqId, ruleId: "x" });
+      if (++requests === 1) return; // a hiccup: the first run hangs
+      emit(ok(msg));
+    }),
+    timeoutMs: 40,
+  });
+  expect(await client.match(["x"], [r("x", "x")])).toEqual([[{ start: 0, end: 1, ruleId: "x" }]]);
+  expect(client.pausedRules.size).toBe(0);
+});
+
+test("resume and resumeAll lift pauses and notify subscribers", async () => {
+  client = new MatcherClient({
+    createWorker: fake((msg, emit) => {
+      for (const rule of msg.rules) emit({ type: "rule", reqId: msg.reqId, ruleId: rule.id });
+      if (msg.rules.some((x) => x.id === "a" || x.id === "b")) return; // hangs
+      emit(ok(msg));
+    }),
+    timeoutMs: 30,
+  });
+  let notified = 0;
+  const unsubscribe = client.subscribe(() => notified++);
+  await client.match(["x"], [r("a", "x")]);
+  await client.match(["x"], [r("b", "x")]);
+  expect([...client.pausedRules].sort()).toEqual(["a", "b"]);
+  expect(notified).toBe(2);
+
+  const before = client.pausedRules;
+  client.resume("a");
+  expect([...client.pausedRules]).toEqual(["b"]);
+  // a new snapshot on every change, so React re-renders
+  expect(client.pausedRules).not.toBe(before);
+  expect(notified).toBe(3);
+
+  client.resumeAll();
+  expect(client.pausedRules.size).toBe(0);
+  expect(notified).toBe(4);
+  client.resumeAll(); // nothing paused: no notification
+  expect(notified).toBe(4);
+  unsubscribe();
+});

@@ -12,9 +12,12 @@ import common from "./profiles/common.json";
 export function loadProfiles(files: unknown[]): {
   profiles: Map<string, ProfileDef>;
   errors: string[];
+  /** Qualified ids (`profile/rule`) of rules dropped because they did not compile. */
+  skippedRules: string[];
 } {
   const profiles = new Map<string, ProfileDef>();
   const errors: string[] = [];
+  const skippedRules: string[] = [];
   for (const file of files) {
     const res = parseProfileFile(file);
     if (!res.ok) {
@@ -24,11 +27,12 @@ export function loadProfiles(files: unknown[]): {
     for (const skip of res.skipped) {
       const profile = (file as ProfileFile).profiles[skip.profileIndex ?? 0];
       const rule = profile.rules[skip.ruleIndex ?? 0];
+      skippedRules.push(`${profile.id}/${rule.id}`);
       errors.push(`${profile.id}/${rule.id}: ${skip.message}`);
     }
     for (const profile of res.file.profiles) profiles.set(profile.id, profile);
   }
-  return { profiles, errors };
+  return { profiles, errors, skippedRules };
 }
 
 /** Shipped profile files, as written (before validation). */
@@ -41,5 +45,7 @@ for (const error of loaded.errors) {
 
 export const BUILTIN_PROFILES: ReadonlyMap<string, ProfileDef> = loaded.profiles;
 export const BUILTIN_PROFILE_ERRORS: readonly string[] = loaded.errors;
+/** Built-in rules this WebView cannot run, shown as such in Settings. */
+export const BUILTIN_SKIPPED_RULES: readonly string[] = loaded.skippedRules;
 
 export const DEFAULT_PROFILE_ID = "common";
