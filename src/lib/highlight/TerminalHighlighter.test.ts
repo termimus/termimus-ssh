@@ -172,3 +172,25 @@ test("pausing or resuming a rule drops cached spans and rescans", async () => {
   highlighter = null;
   expect(listeners.size).toBe(0);
 });
+
+test("a terminal has at most one matcher request in flight, so a slow matcher's queue does not grow", async () => {
+  const t = fakeTerminal(["boot"]);
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const matcher = {
+    async match(lines: string[], rules: Parameters<Matcher["match"]>[1]) {
+      maxInFlight = Math.max(maxInFlight, ++inFlight);
+      await sleep(200);
+      inFlight--;
+      return matchLines(lines, rules);
+    },
+  };
+  highlighter = new TerminalHighlighter(t.term, config, { matcher });
+  highlighter.attach();
+  for (let i = 0; i < 18; i++) {
+    t.write(`line ${i} error`);
+    await sleep(40);
+  }
+  expect(maxInFlight).toBe(1);
+  expect(t.decorations.length).toBeGreaterThan(0);
+});

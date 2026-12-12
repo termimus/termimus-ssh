@@ -79,6 +79,10 @@ export class TerminalHighlighter {
   private lastScanAt = 0;
   /** Scans in a row whose matcher request failed (resolved null). */
   private failedScans = 0;
+  /** A matcher request of this terminal is running. */
+  private inFlight = false;
+  /** A scan was due while the request ran: scan again once it is back. */
+  private rescanAfterFlight = false;
   private attached = false;
 
   private readonly matcher: Matcher;
@@ -219,6 +223,12 @@ export class TerminalHighlighter {
 
   private async scan(): Promise<void> {
     if (!this.attached) return;
+    if (this.inFlight) {
+      // One request per terminal at a time: with a matcher slower than the
+      // scan interval, queued requests would pile up and lag ever more.
+      this.rescanAfterFlight = true;
+      return;
+    }
     const config = this.getConfig();
     const ruleSet = this.currentRuleSet(config);
     const lines = this.readViewport(config, ruleSet);
@@ -229,12 +239,18 @@ export class TerminalHighlighter {
 
     const misses = [...new Set(lines.map((l) => l.text).filter((t) => !this.cacheGet(t)))];
     if (misses.length > 0) {
-      const results = await this.matcher.match(misses, ruleSet.rules);
+      this.inFlight = true;
+      let results: Span[][] | null;
+      try {
+        results = await this.matcher.match(misses, ruleSet.rules);
+      } finally {
+        this.inFlight = false;
+      }
       if (!this.attached) return;
       if (results) {
         this.failedScans = 0;
-        // Spans for a text stay valid while the rules are the same, even if
-        // newer scans started meanwhile: keep them, or under continuous
+        // Spans for a text stay valid while the rules are the same, however
+        // much output arrived meanwhile: keep them, or under continuous
         // output every reply would be dropped before it is used.
         if (this.ruleSet?.key === ruleSet.key) {
           misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
@@ -249,16 +265,19 @@ export class TerminalHighlighter {
     // Output may have arrived (and scrollback been trimmed, shifting rows)
     // or the buffer switched while the worker ran: re-read synchronously and
     // render only from the cache, so every decoration matches what is on
-    // screen right now. This holds for a reply that a newer scan overtook
-    // too, so it renders as well.
+    // screen right now.
     const nowConfig = this.getConfig();
     const current = this.readViewport(nowConfig, this.currentRuleSet(nowConfig));
     if (!current) {
+      this.rescanAfterFlight = false;
       this.clearDecorations();
       return;
     }
     this.render(current, this.currentRuleSet(nowConfig), nowConfig);
-    if (current.some((l) => !this.spanCache.has(l.text))) {
+    if (this.rescanAfterFlight) {
+      this.rescanAfterFlight = false;
+      this.schedule();
+    } else if (current.some((l) => !this.spanCache.has(l.text))) {
       if (this.failedScans === 0) {
         this.schedule();
       } else {
