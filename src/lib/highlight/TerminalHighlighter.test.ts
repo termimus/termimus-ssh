@@ -1,6 +1,12 @@
 import { test, expect, afterEach } from "bun:test";
 import type { Terminal } from "@xterm/xterm";
-import { TerminalHighlighter, type HighlighterConfig, type Matcher } from "./TerminalHighlighter";
+import { createStore } from "zustand/vanilla";
+import {
+  TerminalHighlighter,
+  resumePausedRulesOnSettingsChange,
+  type HighlighterConfig,
+  type Matcher,
+} from "./TerminalHighlighter";
 import { matchLines } from "./match";
 import { DEFAULT_HIGHLIGHT_SETTINGS } from "../../stores/terminalThemeMigrate";
 
@@ -220,4 +226,23 @@ test("a reply computed before a rule was resumed is not cached", async () => {
   await sleep(300);
   // the first reply was stale, so the same text is matched again
   expect(matcher.calls).toBe(2);
+});
+
+test("any change to the highlight settings resumes paused rules, other changes do not", () => {
+  const store = createStore(() => ({
+    themeId: "a",
+    highlight: { ...DEFAULT_HIGHLIGHT_SETTINGS },
+  }));
+  let resumed = 0;
+  const stop = resumePausedRulesOnSettingsChange(store, { resumeAll: () => resumed++ });
+  store.setState({ themeId: "b" });
+  expect(resumed).toBe(0);
+  store.setState((s) => ({ highlight: { ...s.highlight, enabled: false } }));
+  expect(resumed).toBe(1);
+  // e.g. "Reset to defaults", which writes the store directly
+  store.setState({ highlight: { ...DEFAULT_HIGHLIGHT_SETTINGS } });
+  expect(resumed).toBe(2);
+  stop();
+  store.setState({ highlight: { ...DEFAULT_HIGHLIGHT_SETTINGS } });
+  expect(resumed).toBe(2);
 });

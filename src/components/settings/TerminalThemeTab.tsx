@@ -66,18 +66,9 @@ export function TerminalThemeTab() {
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
   const highlight = useTerminalThemeStore((s) => s.highlight);
-  const storeSetHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
-  const storeSetBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
+  const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
+  const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
   const pausedRules = useSyncExternalStore(subscribePaused, pausedSnapshot);
-  // Any change to highlighting gives paused rules another chance.
-  const setHighlightSettings: typeof storeSetHighlightSettings = (patch) => {
-    storeSetHighlightSettings(patch);
-    getMatcher().resumeAll();
-  };
-  const setBuiltinRuleEnabled: typeof storeSetBuiltinRuleEnabled = (id, enabled) => {
-    storeSetBuiltinRuleEnabled(id, enabled);
-    getMatcher().resumeAll();
-  };
   const resetDefaults = useTerminalThemeStore((s) => s.resetDefaults);
   const getTheme = useTerminalThemeStore((s) => s.getTheme);
   const theme = getTheme();

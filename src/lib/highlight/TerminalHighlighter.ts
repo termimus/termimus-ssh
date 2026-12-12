@@ -386,3 +386,18 @@ export class TerminalHighlighter {
     }
   }
 }
+
+/**
+ * Resumes paused rules whenever the highlight settings change, from
+ * whatever source (a toggle, "Reset to defaults", sync), so a change in
+ * Settings always gives paused rules another chance. Returns an
+ * unsubscribe.
+ */
+export function resumePausedRulesOnSettingsChange<S extends { highlight: HighlightSettings }>(
+  store: { subscribe(listener: (state: S, prev: S) => void): () => void },
+  matcher: Pick<MatcherClient, "resumeAll">
+): () => void {
+  return store.subscribe((state, prev) => {
+    if (state.highlight !== prev.highlight) matcher.resumeAll();
+  });
+}
