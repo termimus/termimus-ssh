@@ -38,7 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are highlighted. Highlighting keeps up with continuous output and stays
   aligned on wrapped lines and wide characters. Text a program already
   colored is left as is, and full-screen apps like vim and htop are not
-  highlighted (both configurable in Settings → Terminal & Theme). (#93)
+  highlighted (both configurable in Settings → Terminal & Theme). A rule that
+  repeatedly takes too long is paused instead of slowing the app, and
+  Settings marks it with a Resume button. (#93)
 
 ### Fixed
 
