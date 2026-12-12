@@ -3,6 +3,7 @@ import {
   readLogicalLines,
   spansToSegments,
   nextScanDelay,
+  failedScanRetryDelay,
   type CellSource,
 } from "./cells";
 
@@ -178,4 +179,9 @@ test("short lines are not truncated", () => {
   const [line] = readLogicalLines(buf, 0, 2, 2000);
   expect(line.truncated).toBe(false);
   expect(line.text).toHaveLength(30);
+});
+
+test("failed scans are retried with growing gaps, then not on their own", () => {
+  expect([1, 2, 3, 4, 5, 50].map(failedScanRetryDelay)).toEqual([150, 300, 600, 1200, null, null]);
+  expect(failedScanRetryDelay(0)).toBeNull();
 });

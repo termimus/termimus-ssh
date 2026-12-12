@@ -2,8 +2,14 @@ import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import type { TerminalSemanticColors } from "../terminalThemes";
 import type { HighlightSettings } from "../../stores/terminalThemeMigrate";
 import { BUILTIN_PROFILES } from "./builtins";
-import { nextScanDelay, readLogicalLines, spansToSegments, type LogicalLine } from "./cells";
-import { getMatcher } from "./matcherClient";
+import {
+  failedScanRetryDelay,
+  nextScanDelay,
+  readLogicalLines,
+  spansToSegments,
+  type LogicalLine,
+} from "./cells";
+import { getMatcher, type MatcherClient } from "./matcherClient";
 import { resolveProfile, toMatchRules, type ResolvedRule } from "./resolve";
 import type { ColorRef, MatchRule, Span } from "./types";
 
@@ -40,6 +46,9 @@ function resolveColor(ref: ColorRef | undefined, colors: TerminalSemanticColors)
   return toRgbHex(colors[ref as keyof TerminalSemanticColors]);
 }
 
+/** What the highlighter needs from the matcher (replaceable in tests). */
+export type Matcher = Pick<MatcherClient, "match">;
+
 interface LiveDecoration {
   decoration: IDecoration;
   marker: IMarker;
@@ -68,12 +77,20 @@ export class TerminalHighlighter {
   private ruleSet: RuleSet | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private lastScanAt = 0;
-  private scanSeq = 0;
+  /** Scans in a row whose matcher request failed (resolved null). */
+  private failedScans = 0;
   private attached = false;
 
-  constructor(term: Terminal, getConfig: () => HighlighterConfig) {
+  private readonly matcher: Matcher;
+
+  constructor(
+    term: Terminal,
+    getConfig: () => HighlighterConfig,
+    opts: { matcher?: Matcher } = {}
+  ) {
     this.term = term;
     this.getConfig = getConfig;
+    this.matcher = opts.matcher ?? getMatcher();
   }
 
   attach(): void {
@@ -88,7 +105,6 @@ export class TerminalHighlighter {
         // Entering vim/htop: drop overlays now, not after the throttled scan,
         // so normal-buffer colours never tint the full-screen app.
         if (buf.type === "alternate" && !this.getConfig().settings.inAltScreen) {
-          this.scanSeq++;
           this.clearDecorations();
         }
         this.schedule();
@@ -99,7 +115,6 @@ export class TerminalHighlighter {
 
   detach(): void {
     this.attached = false;
-    this.scanSeq++;
     this.clearTimer();
     for (const d of this.disposables) {
       try {
@@ -197,7 +212,6 @@ export class TerminalHighlighter {
 
   private async scan(): Promise<void> {
     if (!this.attached) return;
-    const seq = ++this.scanSeq;
     const config = this.getConfig();
     const ruleSet = this.currentRuleSet(config);
     const lines = this.readViewport(config, ruleSet);
@@ -208,17 +222,28 @@ export class TerminalHighlighter {
 
     const misses = [...new Set(lines.map((l) => l.text).filter((t) => !this.cacheGet(t)))];
     if (misses.length > 0) {
-      const results = await getMatcher().match(misses, ruleSet.rules);
-      if (seq !== this.scanSeq || !this.attached) return;
-      // A failed request (null) is not "no matches": leave those lines
-      // uncached so a later scan tries again.
-      if (results) misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
+      const results = await this.matcher.match(misses, ruleSet.rules);
+      if (!this.attached) return;
+      if (results) {
+        this.failedScans = 0;
+        // Spans for a text stay valid while the rules are the same, even if
+        // newer scans started meanwhile: keep them, or under continuous
+        // output every reply would be dropped before it is used.
+        if (this.ruleSet?.key === ruleSet.key) {
+          misses.forEach((text, i) => this.cacheSet(text, results[i] ?? []));
+        }
+      } else {
+        // A failed request (null) is not "no matches": leave those lines
+        // uncached so a later scan tries again, but back off.
+        this.failedScans++;
+      }
     }
 
     // Output may have arrived (and scrollback been trimmed, shifting rows)
     // or the buffer switched while the worker ran: re-read synchronously and
     // render only from the cache, so every decoration matches what is on
-    // screen right now.
+    // screen right now. This holds for a reply that a newer scan overtook
+    // too, so it renders as well.
     const nowConfig = this.getConfig();
     const current = this.readViewport(nowConfig, this.currentRuleSet(nowConfig));
     if (!current) {
@@ -226,7 +251,14 @@ export class TerminalHighlighter {
       return;
     }
     this.render(current, this.currentRuleSet(nowConfig), nowConfig);
-    if (current.some((l) => !this.spanCache.has(l.text))) this.schedule();
+    if (current.some((l) => !this.spanCache.has(l.text))) {
+      if (this.failedScans === 0) {
+        this.schedule();
+      } else {
+        const delay = failedScanRetryDelay(this.failedScans);
+        if (delay !== null) this.schedule(delay);
+      }
+    }
   }
 
   /** Logical lines of the viewport, or null when nothing should be highlighted. */

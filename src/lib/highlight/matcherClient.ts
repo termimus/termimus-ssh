@@ -4,12 +4,16 @@
 // regex can never freeze the UI. Starting the worker (loading its module)
 // has its own, longer budget, and the per-rule timer only runs once the
 // worker has said it is ready. Failures resolve to `null`, never to
-// "no matches", so callers do not cache them.
+// "no matches", so callers do not cache them. When a worker cannot be
+// created or does not load, the client waits (1 s, doubling up to 60 s)
+// before creating another one, and answers `null` at once meanwhile.
 import type { MatcherRequest, MatcherResponse } from "./matcher.worker";
 import type { MatchRule, Span } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 250;
 const DEFAULT_STARTUP_TIMEOUT_MS = 5000;
+const DEFAULT_FAILURE_BACKOFF_MS = 1000;
+const MAX_FAILURE_BACKOFF_MS = 60_000;
 
 interface Job {
   lines: string[];
@@ -24,6 +28,9 @@ export interface MatcherClientOptions {
   timeoutMs?: number;
   /** Budget for the worker to load and say it is ready. */
   startupTimeoutMs?: number;
+  /** First wait after a worker could not be created or loaded; doubles. */
+  failureBackoffMs?: number;
+  now?: () => number;
   onRulePaused?: (ruleId: string) => void;
 }
 
@@ -41,6 +48,10 @@ export class MatcherClient {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private nextReqId = 1;
   private disposed = false;
+  /** Worker creations/loads that failed in a row. */
+  private failures = 0;
+  /** No new worker is created before this time. */
+  private retryAt = 0;
 
   constructor(opts: MatcherClientOptions) {
     this.opts = opts;
@@ -77,7 +88,7 @@ export class MatcherClient {
     if (!this.worker) {
       const worker = this.opts.createWorker();
       worker.onmessage = (e: MessageEvent<MatcherResponse>) => this.onMessage(e.data);
-      worker.onerror = () => this.restart(false);
+      worker.onerror = () => (this.ready ? this.restart(false) : this.failStartup("did not load"));
       this.worker = worker;
       this.ready = false;
       this.startupTimer = setTimeout(
@@ -88,6 +99,16 @@ export class MatcherClient {
     return this.worker;
   }
 
+  private now(): number {
+    return (this.opts.now ?? Date.now)();
+  }
+
+  private noteFailure(): void {
+    this.failures++;
+    const base = this.opts.failureBackoffMs ?? DEFAULT_FAILURE_BACKOFF_MS;
+    this.retryAt = this.now() + Math.min(base * 2 ** (this.failures - 1), MAX_FAILURE_BACKOFF_MS);
+  }
+
   private pump(): void {
     if (this.current || this.disposed) return;
     const job = this.queue.shift();
@@ -95,6 +116,12 @@ export class MatcherClient {
     const rules = job.rules.filter((r) => !this.paused.has(r.id));
     if (job.lines.length === 0 || rules.length === 0) {
       job.resolve(job.lines.map(() => []));
+      this.pump();
+      return;
+    }
+    if (!this.worker && this.now() < this.retryAt) {
+      // Still waiting after a failed worker: no new one yet.
+      job.resolve(null);
       this.pump();
       return;
     }
@@ -110,7 +137,8 @@ export class MatcherClient {
     try {
       this.ensureWorker().postMessage(msg);
     } catch (e) {
-      console.warn("[highlight] matcher worker unavailable:", e);
+      if (this.failures === 0) console.warn("[highlight] matcher worker unavailable:", e);
+      this.noteFailure();
       this.clearStartupTimer();
       this.worker = null;
       this.current = null;
@@ -141,6 +169,8 @@ export class MatcherClient {
       return;
     }
     this.clearTimer();
+    this.failures = 0;
+    this.retryAt = 0;
     const job = this.current;
     this.current = null;
     job.resolve(msg.spans);
@@ -148,15 +178,18 @@ export class MatcherClient {
   }
 
   /**
-   * The worker did not load in time. No rule is to blame, and an immediate
-   * retry would wait for another cold start, so the job fails.
+   * The worker did not load (in time). No rule is to blame, and an
+   * immediate retry would fail the same way, so the job fails and the next
+   * worker waits for the backoff.
    */
-  private failStartup(): void {
-    this.startupTimer = null;
-    console.warn("[highlight] matcher worker did not start in time");
+  private failStartup(reason = "did not start in time"): void {
+    this.clearStartupTimer();
+    if (this.failures === 0) console.warn(`[highlight] matcher worker ${reason}`);
+    this.noteFailure();
     this.clearTimer();
     this.worker?.terminate();
     this.worker = null;
+    this.ready = false;
     const job = this.current;
     this.current = null;
     job?.resolve(null);

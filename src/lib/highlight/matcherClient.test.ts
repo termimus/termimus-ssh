@@ -112,16 +112,93 @@ test("queues concurrent requests", async () => {
   expect(b).toEqual([[{ start: 0, end: 1, ruleId: "y" }]]);
 });
 
-test("worker creation failure resolves null and the client recovers", async () => {
+test("worker creation failure resolves null and the client recovers after the backoff", async () => {
   let calls = 0;
+  let now = 0;
   client = new MatcherClient({
     createWorker: () => {
       if (++calls === 1) throw new Error("SecurityError");
       return fake((msg, emit) => emit(ok(msg)))();
     },
+    now: () => now,
   });
   expect(await client.match(["x"], [r("x", "x")])).toBeNull();
+  now = 1000;
   expect(await client.match(["x"], [r("x", "x")])).toEqual([[{ start: 0, end: 1, ruleId: "x" }]]);
+});
+
+test("after a failure the client waits, with a growing gap, before creating another worker", async () => {
+  let created = 0;
+  let now = 0;
+  client = new MatcherClient({
+    createWorker: () => {
+      created++;
+      throw new Error("blocked by CSP");
+    },
+    now: () => now,
+  });
+  const attempt = async (at: number) => {
+    now = at;
+    expect(await client!.match(["x"], [r("x", "x")])).toBeNull();
+    return created;
+  };
+  expect(await attempt(0)).toBe(1);
+  expect(await attempt(10)).toBe(1); // within 1 s: no new worker
+  expect(await attempt(1000)).toBe(2);
+  expect(await attempt(2500)).toBe(2); // the gap doubled to 2 s
+  expect(await attempt(3000)).toBe(3);
+});
+
+test("a worker that fails to load is created once per attempt, not retried at once", async () => {
+  let created = 0;
+  let now = 0;
+  client = new MatcherClient({
+    createWorker: () => {
+      created++;
+      const w = new FakeWorker(() => {}, 10_000);
+      setTimeout(() => w.onerror?.(), 5);
+      return w as unknown as Worker;
+    },
+    now: () => now,
+  });
+  expect(await client.match(["x"], [r("x", "x")])).toBeNull();
+  expect(created).toBe(1);
+  now = 10;
+  expect(await client.match(["x"], [r("x", "x")])).toBeNull();
+  expect(created).toBe(1);
+});
+
+test("a successful answer resets the backoff", async () => {
+  let created = 0;
+  let now = 0;
+  let broken = true;
+  let live: FakeWorker | null = null;
+  client = new MatcherClient({
+    createWorker: () => {
+      created++;
+      if (broken) throw new Error("x");
+      live = new FakeWorker((msg, emit) => emit(ok(msg)));
+      return live as unknown as Worker;
+    },
+    now: () => now,
+  });
+  await client.match(["x"], [r("x", "x")]); // fails: wait 1 s
+  now = 1000;
+  await client.match(["x"], [r("x", "x")]); // fails: wait 2 s
+  now = 3000;
+  broken = false;
+  expect(await client.match(["x"], [r("x", "x")])).not.toBeNull();
+  expect(created).toBe(3);
+
+  // The worker crashes and can't be replaced: the wait starts at 1 s again.
+  broken = true;
+  live!.onerror?.();
+  now = 3001;
+  expect(await client.match(["x"], [r("x", "x")])).toBeNull();
+  expect(created).toBe(4);
+  now = 4001;
+  expect(await client.match(["x"], [r("x", "x")])).toBeNull();
+  expect(created).toBe(5);
 });
 
 test("a worker that never says anything yields null, and nothing is paused", async () => {

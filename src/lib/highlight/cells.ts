@@ -39,6 +39,18 @@ export function nextScanDelay(now: number, lastScanAt: number): number {
   return Math.max(FIRST_SCAN_DELAY_MS, lastScanAt + SCAN_INTERVAL_MS - now);
 }
 
+const FAILED_SCAN_RETRIES = 4;
+
+/**
+ * Delay before retrying after `failures` scans in a row got no answer from
+ * the matcher: 150, 300, 600, 1200 ms, then `null` (stop retrying on its
+ * own; new output, scrolling or a settings change still start a scan).
+ */
+export function failedScanRetryDelay(failures: number): number | null {
+  if (failures < 1 || failures > FAILED_SCAN_RETRIES) return null;
+  return SCAN_INTERVAL_MS * 2 ** (failures - 1);
+}
+
 function appendRow(buf: CellSource, row: number, line: LogicalLine, maxChars: number): void {
   const bufLine = buf.getLine(row);
   if (!bufLine || line.truncated) return;
