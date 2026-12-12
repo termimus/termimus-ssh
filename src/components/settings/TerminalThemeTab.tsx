@@ -54,6 +54,9 @@ const COMMON_RULES = resolveProfile(DEFAULT_PROFILE_ID, BUILTIN_PROFILES, new Se
 /** Rules the matcher paused for running too long (app-wide). */
 const subscribePaused = (onChange: () => void) => getMatcher().subscribe(onChange);
 const pausedSnapshot = () => getMatcher().pausedRules;
+/** Whether the matcher worker runs at all (app-wide). */
+const subscribeMatcherStatus = (onChange: () => void) => getMatcher().subscribeStatus(onChange);
+const matcherAvailableSnapshot = () => getMatcher().available;
 
 function colorOf(ref: ColorRef, semantic: TerminalSemanticColors): string {
   return ref.startsWith("#") ? ref : semantic[ref as keyof TerminalSemanticColors];
@@ -69,6 +72,7 @@ export function TerminalThemeTab() {
   const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
   const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
   const pausedRules = useSyncExternalStore(subscribePaused, pausedSnapshot);
+  const matcherAvailable = useSyncExternalStore(subscribeMatcherStatus, matcherAvailableSnapshot);
   const resetDefaults = useTerminalThemeStore((s) => s.resetDefaults);
   const getTheme = useTerminalThemeStore((s) => s.getTheme);
   const theme = getTheme();
@@ -345,6 +349,11 @@ export function TerminalThemeTab() {
               />
             </div>
           ))}
+          {highlight.enabled && !matcherAvailable && (
+            <p className="px-5 py-2.5 text-[10px] text-[var(--warning)]">
+              {t("settings.terminal.highlightUnavailable")}
+            </p>
+          )}
           {BUILTIN_SKIPPED_RULES.length > 0 && (
             <p
               className={`px-5 py-2.5 text-[10px] text-[var(--warning)] ${

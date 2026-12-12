@@ -327,3 +327,32 @@ test("resume and resumeAll lift pauses and notify subscribers", async () => {
   expect(notified).toBe(4);
   unsubscribe();
 });
+
+test("reports when the worker can't start, and when it works again", async () => {
+  let now = 0;
+  let broken = true;
+  client = new MatcherClient({
+    createWorker: () => {
+      if (broken) throw new Error("blocked");
+      return fake((msg, emit) => emit(ok(msg)))();
+    },
+    now: () => now,
+  });
+  let changes = 0;
+  const stop = client.subscribeStatus(() => changes++);
+  expect(client.available).toBe(true);
+
+  await client.match(["x"], [r("x", "x")]);
+  expect(client.available).toBe(false);
+  expect(changes).toBe(1);
+  now = 1000;
+  await client.match(["x"], [r("x", "x")]); // still failing: no new notification
+  expect(changes).toBe(1);
+
+  broken = false;
+  now = 3000;
+  expect(await client.match(["x"], [r("x", "x")])).not.toBeNull();
+  expect(client.available).toBe(true);
+  expect(changes).toBe(2);
+  stop();
+});

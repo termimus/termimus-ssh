@@ -111,6 +111,7 @@ export const settingsRu = {
     highlightKeepColorsDesc: "Текст, который программа уже раскрасила (ls, ip -c), остаётся без изменений.",
     highlightAltScreen: "Подсветка в полноэкранных программах",
     highlightAltScreenDesc: "Подсвечивать также внутри vim, less, htop и похожих программ.",
+    highlightUnavailable: "Подсветка сейчас не работает: не удалось запустить фоновый обработчик. Новая попытка будет при новом выводе.",
     highlightRulePaused: "Приостановлено: сопоставление заняло слишком много времени",
     highlightRuleResume: "Возобновить",
     highlightRulesSkipped: "Не поддерживается WebView этой системы, поэтому выключено: {{rules}}",

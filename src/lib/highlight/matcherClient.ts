@@ -45,6 +45,7 @@ export class MatcherClient {
   /** Replaced (never mutated) on change, so it works as a React snapshot. */
   private paused: ReadonlySet<string> = new Set();
   private readonly listeners = new Set<() => void>();
+  private readonly statusListeners = new Set<() => void>();
   private worker: Worker | null = null;
   /** The current worker has loaded (sent "ready" or any other message). */
   private ready = false;
@@ -67,6 +68,24 @@ export class MatcherClient {
 
   get pausedRules(): ReadonlySet<string> {
     return this.paused;
+  }
+
+  /**
+   * False while the worker can't be created or loaded (until a request
+   * succeeds again): highlighting is then off everywhere.
+   */
+  get available(): boolean {
+    return this.failures === 0;
+  }
+
+  /** Called whenever `available` changes. Returns an unsubscribe. */
+  subscribeStatus(listener: () => void): () => void {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  }
+
+  private notifyStatus(): void {
+    for (const listener of [...this.statusListeners]) listener();
   }
 
   /** Called whenever a rule is paused or resumed. Returns an unsubscribe. */
@@ -143,6 +162,7 @@ export class MatcherClient {
     this.failures++;
     const base = this.opts.failureBackoffMs ?? DEFAULT_FAILURE_BACKOFF_MS;
     this.retryAt = this.now() + Math.min(base * 2 ** (this.failures - 1), MAX_FAILURE_BACKOFF_MS);
+    if (this.failures === 1) this.notifyStatus();
   }
 
   private pump(): void {
@@ -205,8 +225,10 @@ export class MatcherClient {
       return;
     }
     this.clearTimer();
+    const recovered = this.failures > 0;
     this.failures = 0;
     this.retryAt = 0;
+    if (recovered) this.notifyStatus();
     const job = this.current;
     this.current = null;
     job.resolve(msg.spans);

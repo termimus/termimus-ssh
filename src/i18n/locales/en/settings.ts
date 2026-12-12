@@ -111,6 +111,7 @@ export const settingsEn = {
     highlightKeepColorsDesc: "Text that a program already colored (ls, ip -c) is left as is.",
     highlightAltScreen: "Highlight in full-screen apps",
     highlightAltScreenDesc: "Also highlight inside vim, less, htop and similar apps.",
+    highlightUnavailable: "Highlighting is not working right now: its background matcher could not start. It tries again when new output arrives.",
     highlightRulePaused: "Paused: took too long to match",
     highlightRuleResume: "Resume",
     highlightRulesSkipped: "Not supported by this system's WebView, so turned off: {{rules}}",

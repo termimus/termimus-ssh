@@ -40,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   colored is left as is, and full-screen apps like vim and htop are not
   highlighted (both configurable in Settings → Terminal & Theme). A rule that
   repeatedly takes too long is paused instead of slowing the app, and
-  Settings marks it with a Resume button. (#93)
+  Settings marks it with a Resume button; Settings also says when
+  highlighting cannot run at all. (#93)
 
 ### Fixed
 

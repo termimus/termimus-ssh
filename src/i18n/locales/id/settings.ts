@@ -113,6 +113,7 @@ export const settingsId: typeof settingsEn = {
     highlightKeepColorsDesc: "Teks yang sudah diwarnai program (ls, ip -c) dibiarkan apa adanya.",
     highlightAltScreen: "Sorot di aplikasi layar penuh",
     highlightAltScreenDesc: "Juga sorot di dalam vim, less, htop, dan aplikasi serupa.",
+    highlightUnavailable: "Penyorotan sedang tidak berfungsi: pencocok latar belakangnya gagal dimulai. Akan dicoba lagi saat ada keluaran baru.",
     highlightRulePaused: "Dijeda: pencocokan terlalu lama",
     highlightRuleResume: "Lanjutkan",
     highlightRulesSkipped: "Tidak didukung oleh WebView sistem ini, jadi dimatikan: {{rules}}",

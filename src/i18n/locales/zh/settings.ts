@@ -113,6 +113,7 @@ export const settingsZh: typeof settingsEn = {
     highlightKeepColorsDesc: "程序已着色的文本（ls、ip -c）保持不变。",
     highlightAltScreen: "在全屏应用中高亮",
     highlightAltScreenDesc: "在 vim、less、htop 等应用中也进行高亮。",
+    highlightUnavailable: "高亮当前无法工作：后台匹配器未能启动。有新输出时会自动重试。",
     highlightRulePaused: "已暂停：匹配耗时过长",
     highlightRuleResume: "恢复",
     highlightRulesSkipped: "此系统的 WebView 不支持，已关闭：{{rules}}",
