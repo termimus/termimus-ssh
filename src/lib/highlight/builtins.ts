@@ -1,13 +1,13 @@
 // Built-in highlight profiles, shipped as JSON in the user-facing format.
 import { parseProfileFile } from "./schema";
-import type { ProfileDef } from "./types";
+import type { ProfileDef, ProfileFile } from "./types";
 import common from "./profiles/common.json";
 
 /**
- * Validates profile files. An invalid file (for example a regex feature the
- * WebView does not support) is skipped and reported instead of throwing,
- * because this module is imported at app start and a throw would blank
- * the whole window.
+ * Validates profile files. An invalid file is skipped, and a rule whose
+ * pattern this WebView cannot compile is dropped on its own; both are
+ * reported instead of throwing, because this module is imported at app
+ * start and a throw would blank the whole window.
  */
 export function loadProfiles(files: unknown[]): {
   profiles: Map<string, ProfileDef>;
@@ -21,14 +21,22 @@ export function loadProfiles(files: unknown[]): {
       errors.push(res.error.message);
       continue;
     }
+    for (const skip of res.skipped) {
+      const profile = (file as ProfileFile).profiles[skip.profileIndex ?? 0];
+      const rule = profile.rules[skip.ruleIndex ?? 0];
+      errors.push(`${profile.id}/${rule.id}: ${skip.message}`);
+    }
     for (const profile of res.file.profiles) profiles.set(profile.id, profile);
   }
   return { profiles, errors };
 }
 
-const loaded = loadProfiles([common]);
+/** Shipped profile files, as written (before validation). */
+export const BUILTIN_FILES: readonly unknown[] = [common];
+
+const loaded = loadProfiles([...BUILTIN_FILES]);
 for (const error of loaded.errors) {
-  console.error(`[highlight] built-in profile skipped: ${error}`);
+  console.error(`[highlight] built-in profile or rule skipped: ${error}`);
 }
 
 export const BUILTIN_PROFILES: ReadonlyMap<string, ProfileDef> = loaded.profiles;

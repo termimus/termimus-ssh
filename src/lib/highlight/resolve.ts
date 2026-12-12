@@ -53,6 +53,7 @@ export function toMatchRules(rules: ResolvedRule[]): MatchRule[] {
     id: rule.qualifiedId,
     source: ruleSource(rule),
     flags: rule.flags ?? "",
+    ...(rule.notPrecededBy ? { notPrecededBy: rule.notPrecededBy } : {}),
     group: rule.group ?? 0,
     priority: rule.priority ?? DEFAULT_PRIORITY,
     order,

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { matchLine, matchLines } from "./match";
+import { compileFlags, matchLine, matchLines } from "./match";
 import type { MatchRule } from "./types";
 
 const r = (id: string, source: string, over: Partial<MatchRule> = {}): MatchRule => ({
@@ -68,4 +68,29 @@ test("matchLines: same spans as matchLine, each rule announced once per batch", 
     lines.map((l) => matchLine(l, rules))
   );
   expect(seen).toEqual(["high", "low"]);
+});
+
+test("notPrecededBy rejects a match after a listed character and retries further on", () => {
+  const rule = r("n", "\\d+", { notPrecededBy: "[\\w.]" });
+  const line = "a12 3 .45 6";
+  expect(matchLine(line, [rule]).map((s) => line.slice(s.start, s.end))).toEqual(["3", "6"]);
+});
+
+test("notPrecededBy allows a match at the start of the line", () => {
+  expect(matchLine("12 x", [r("n", "\\d+", { notPrecededBy: "[\\w.]" })])).toEqual([
+    { start: 0, end: 2, ruleId: "n" },
+  ]);
+});
+
+test("notPrecededBy checks a whole surrogate pair with the u flag", () => {
+  const rule = r("n", "x", { flags: "u", notPrecededBy: "\\p{Extended_Pictographic}" });
+  expect(matchLine("😀x 😀 x", [rule])).toEqual([{ start: 7, end: 8, ruleId: "n" }]);
+});
+
+test("the d flag is only used to colour a capture group", () => {
+  expect(compileFlags({ flags: "i", group: 0 }, true)).toBe("ig");
+  expect(compileFlags({ flags: "i", group: 0 }, false)).toBe("ig");
+  expect(compileFlags({ flags: "", group: 1 }, true)).toBe("gd");
+  // a WebView without the d flag cannot locate the group: the rule is unusable
+  expect(compileFlags({ flags: "", group: 1 }, false)).toBeNull();
 });

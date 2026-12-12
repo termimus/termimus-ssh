@@ -1,11 +1,18 @@
 // Validation for highlight profile files. Hand-written on purpose: the
 // format is small and errors must name the offending profile/rule.
+import { compileFlags } from "./match";
 import type { ColorToken, ProfileDef, ProfileFile, RuleDef } from "./types";
 
 export type SchemaError = {
   profileIndex?: number;
   ruleIndex?: number;
   message: string;
+  /**
+   * "regex": the rule is well-formed but its pattern does not compile here
+   * (possibly only on this WebView). Such a rule is skipped on its own
+   * instead of failing the whole file.
+   */
+  kind?: "regex";
 };
 
 export const PROFILE_FORMAT = "termimus-highlight";
@@ -15,6 +22,7 @@ export const LIMITS = {
   profiles: 100,
   rulesPerProfile: 200,
   patternChars: 1000,
+  notPrecededByChars: 100,
   idChars: 100,
   examples: 10,
 } as const;
@@ -91,6 +99,17 @@ export function validateRule(input: unknown): SchemaError | null {
       return { message: `Rule "${r.id}": words must be a list of non-empty text` };
     }
   }
+  if (r.notPrecededBy !== undefined) {
+    if (
+      typeof r.notPrecededBy !== "string" ||
+      r.notPrecededBy === "" ||
+      r.notPrecededBy.length > LIMITS.notPrecededByChars
+    ) {
+      return {
+        message: `Rule "${r.id}": notPrecededBy must be text of up to ${LIMITS.notPrecededByChars} characters`,
+      };
+    }
+  }
   if (r.flags !== undefined) {
     if (typeof r.flags !== "string" || !/^[iu]*$/.test(r.flags)) {
       return { message: `Rule "${r.id}": flags may only contain i and u` };
@@ -131,11 +150,20 @@ export function validateRule(input: unknown): SchemaError | null {
   }
 
   const source = ruleSource(r as unknown as RuleDef);
+  const ruleFlags = (r.flags as string | undefined) ?? "";
+  const flags = compileFlags({ flags: ruleFlags, group: (r.group as number | undefined) ?? 0 });
+  if (flags === null) {
+    return {
+      kind: "regex",
+      message: `Rule "${r.id}": colouring a capture group needs a newer system WebView`,
+    };
+  }
   let re: RegExp;
   try {
-    re = new RegExp(source, `${(r.flags as string | undefined) ?? ""}gd`);
+    re = new RegExp(source, flags);
+    if (typeof r.notPrecededBy === "string") new RegExp(r.notPrecededBy, ruleFlags);
   } catch (e) {
-    return { message: `Rule "${r.id}": invalid pattern (${(e as Error).message})` };
+    return { kind: "regex", message: `Rule "${r.id}": invalid pattern (${(e as Error).message})` };
   }
   // A pattern that matches the empty string and nothing else would only
   // ever produce zero-width matches: reject it.
@@ -166,53 +194,76 @@ export function validateRule(input: unknown): SchemaError | null {
   return null;
 }
 
-function validateProfile(input: unknown, profileIndex: number): SchemaError | null {
-  if (!isObject(input)) return { profileIndex, message: "Profile must be an object" };
+/**
+ * Validates a profile. Returns a fatal error, or the indexes of rules to
+ * skip (their pattern does not compile here) with the reason for each.
+ */
+function validateProfile(
+  input: unknown,
+  profileIndex: number
+): { error: SchemaError } | { skipped: Map<number, SchemaError> } {
+  const fail = (error: SchemaError) => ({ error });
+  if (!isObject(input)) return fail({ profileIndex, message: "Profile must be an object" });
   const p = input;
   if (typeof p.id !== "string" || p.id.trim() === "" || p.id.length > LIMITS.idChars) {
-    return { profileIndex, message: "Profile id is required (up to 100 characters)" };
+    return fail({ profileIndex, message: "Profile id is required (up to 100 characters)" });
   }
   if (typeof p.name !== "string" || p.name.trim() === "") {
-    return { profileIndex, message: `Profile "${p.id}": name is required` };
+    return fail({ profileIndex, message: `Profile "${p.id}": name is required` });
   }
   if (p.extends !== undefined && (typeof p.extends !== "string" || p.extends === "")) {
-    return { profileIndex, message: `Profile "${p.id}": extends must be a profile id` };
+    return fail({ profileIndex, message: `Profile "${p.id}": extends must be a profile id` });
   }
   if (
     p.disable !== undefined &&
     (!Array.isArray(p.disable) || p.disable.some((d) => typeof d !== "string"))
   ) {
-    return { profileIndex, message: `Profile "${p.id}": disable must be a list of rule ids` };
+    return fail({ profileIndex, message: `Profile "${p.id}": disable must be a list of rule ids` });
   }
   if (!Array.isArray(p.rules)) {
-    return { profileIndex, message: `Profile "${p.id}": rules must be a list` };
+    return fail({ profileIndex, message: `Profile "${p.id}": rules must be a list` });
   }
   if (p.rules.length > LIMITS.rulesPerProfile) {
-    return {
+    return fail({
       profileIndex,
       message: `Profile "${p.id}": more than ${LIMITS.rulesPerProfile} rules`,
-    };
+    });
   }
   const seen = new Set<string>();
+  const skipped = new Map<number, SchemaError>();
   for (let ruleIndex = 0; ruleIndex < p.rules.length; ruleIndex++) {
     const err = validateRule(p.rules[ruleIndex]);
-    if (err) {
-      return { profileIndex, ruleIndex, message: `Rule ${ruleIndex + 1}: ${err.message}` };
+    if (err && err.kind !== "regex") {
+      return fail({ profileIndex, ruleIndex, message: `Rule ${ruleIndex + 1}: ${err.message}` });
     }
     const id = (p.rules[ruleIndex] as RuleDef).id;
     if (seen.has(id)) {
-      return { profileIndex, ruleIndex, message: `Rule ${ruleIndex + 1}: duplicate id "${id}"` };
+      return fail({ profileIndex, ruleIndex, message: `Rule ${ruleIndex + 1}: duplicate id "${id}"` });
     }
     seen.add(id);
+    if (err) {
+      skipped.set(ruleIndex, {
+        profileIndex,
+        ruleIndex,
+        kind: "regex",
+        message: err.message,
+      });
+    }
   }
-  return null;
+  return { skipped };
 }
 
-/** Parses and validates a profile file. Unknown fields are ignored. */
+/**
+ * Parses and validates a profile file. Unknown fields are ignored. A rule
+ * whose pattern does not compile on this runtime is left out of `file` and
+ * listed in `skipped`; any other problem rejects the file.
+ */
 export function parseProfileFile(
   input: unknown,
   opts: { sizeBytes?: number } = {}
-): { ok: true; file: ProfileFile } | { ok: false; error: SchemaError } {
+):
+  | { ok: true; file: ProfileFile; skipped: SchemaError[] }
+  | { ok: false; error: SchemaError } {
   if (opts.sizeBytes !== undefined && opts.sizeBytes > LIMITS.fileBytes) {
     return { ok: false, error: { message: "File is larger than 2 MiB" } };
   }
@@ -235,14 +286,25 @@ export function parseProfileFile(
     return { ok: false, error: { message: `More than ${LIMITS.profiles} profiles` } };
   }
   const ids = new Set<string>();
+  const profiles: ProfileDef[] = [];
+  const skipped: SchemaError[] = [];
   for (let i = 0; i < input.profiles.length; i++) {
-    const err = validateProfile(input.profiles[i], i);
-    if (err) return { ok: false, error: err };
-    const id = (input.profiles[i] as ProfileDef).id;
-    if (ids.has(id)) {
-      return { ok: false, error: { profileIndex: i, message: `Duplicate profile id "${id}"` } };
+    const res = validateProfile(input.profiles[i], i);
+    if ("error" in res) return { ok: false, error: res.error };
+    const profile = input.profiles[i] as ProfileDef;
+    if (ids.has(profile.id)) {
+      return {
+        ok: false,
+        error: { profileIndex: i, message: `Duplicate profile id "${profile.id}"` },
+      };
     }
-    ids.add(id);
+    ids.add(profile.id);
+    skipped.push(...res.skipped.values());
+    profiles.push(
+      res.skipped.size === 0
+        ? profile
+        : { ...profile, rules: profile.rules.filter((_, r) => !res.skipped.has(r)) }
+    );
   }
-  return { ok: true, file: input as unknown as ProfileFile };
+  return { ok: true, file: { ...(input as unknown as ProfileFile), profiles }, skipped };
 }

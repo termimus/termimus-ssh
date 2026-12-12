@@ -38,10 +38,36 @@ test("rejects rule with both or neither pattern and words", () => {
   expect(expectError(file([{ id: "r", color: "error" }])).ruleIndex).toBe(0);
 });
 
-test("rejects invalid regex and names the rule", () => {
-  const err = expectError(file([rule({ pattern: "(" })]));
-  expect(err.profileIndex).toBe(0);
-  expect(err.ruleIndex).toBe(0);
+test("a pattern that does not compile is reported as a regex error", () => {
+  expect(validateRule(rule({ pattern: "(" }))?.kind).toBe("regex");
+  expect(validateRule(rule({ color: "red" }))?.kind).toBeUndefined();
+});
+
+test("skips only a rule whose pattern does not compile, and names it", () => {
+  // e.g. a regex feature an older system WebView rejects
+  const input = file([rule({ id: "bad", pattern: "(" }), rule({ id: "ok" })]);
+  const res = parseProfileFile(input);
+  expect(res.ok).toBe(true);
+  if (!res.ok) throw new Error("unreachable");
+  expect(res.file.profiles[0].rules.map((r) => r.id)).toEqual(["ok"]);
+  expect(res.skipped).toHaveLength(1);
+  expect(res.skipped[0].profileIndex).toBe(0);
+  expect(res.skipped[0].ruleIndex).toBe(0);
+  expect(res.skipped[0].message).toContain("bad");
+  // the input object is not modified
+  expect(input.profiles[0].rules).toHaveLength(2);
+});
+
+test("a duplicate id still fails the file even if the rule would be skipped", () => {
+  expect(expectError(file([rule({ pattern: "(" }), rule()])).ruleIndex).toBe(1);
+});
+
+test("notPrecededBy must be a pattern for one character", () => {
+  expect(validateRule(rule({ notPrecededBy: "[\\w.]" }))).toBeNull();
+  expect(validateRule(rule({ notPrecededBy: "" }))).not.toBeNull();
+  expect(validateRule(rule({ notPrecededBy: 1 }))).not.toBeNull();
+  expect(validateRule(rule({ notPrecededBy: "x".repeat(101) }))).not.toBeNull();
+  expect(validateRule(rule({ notPrecededBy: "[" }))?.kind).toBe("regex");
 });
 
 test("rejects empty-only pattern", () => {
