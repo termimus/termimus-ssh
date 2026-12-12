@@ -1,12 +1,15 @@
 // Main-thread side of the matcher worker, with a watchdog: if one rule runs
 // longer than the budget (the timer restarts at every rule the worker
 // announces), the worker is killed and that rule paused, so a catastrophic
-// regex can never freeze the UI. Failures resolve to `null`, never to
+// regex can never freeze the UI. Starting the worker (loading its module)
+// has its own, longer budget, and the per-rule timer only runs once the
+// worker has said it is ready. Failures resolve to `null`, never to
 // "no matches", so callers do not cache them.
 import type { MatcherRequest, MatcherResponse } from "./matcher.worker";
 import type { MatchRule, Span } from "./types";
 
 const DEFAULT_TIMEOUT_MS = 250;
+const DEFAULT_STARTUP_TIMEOUT_MS = 5000;
 
 interface Job {
   lines: string[];
@@ -17,7 +20,10 @@ interface Job {
 
 export interface MatcherClientOptions {
   createWorker: () => Worker;
+  /** Budget per rule once the worker runs. */
   timeoutMs?: number;
+  /** Budget for the worker to load and say it is ready. */
+  startupTimeoutMs?: number;
   onRulePaused?: (ruleId: string) => void;
 }
 
@@ -25,6 +31,9 @@ export class MatcherClient {
   private readonly opts: MatcherClientOptions;
   private readonly paused = new Set<string>();
   private worker: Worker | null = null;
+  /** The current worker has loaded (sent "ready" or any other message). */
+  private ready = false;
+  private startupTimer: ReturnType<typeof setTimeout> | null = null;
   private queue: Job[] = [];
   private current: Job | null = null;
   private currentReqId = 0;
@@ -55,6 +64,7 @@ export class MatcherClient {
   dispose(): void {
     this.disposed = true;
     this.clearTimer();
+    this.clearStartupTimer();
     this.worker?.terminate();
     this.worker = null;
     const pending = this.current ? [this.current, ...this.queue] : this.queue;
@@ -69,6 +79,11 @@ export class MatcherClient {
       worker.onmessage = (e: MessageEvent<MatcherResponse>) => this.onMessage(e.data);
       worker.onerror = () => this.restart(false);
       this.worker = worker;
+      this.ready = false;
+      this.startupTimer = setTimeout(
+        () => this.failStartup(),
+        this.opts.startupTimeoutMs ?? DEFAULT_STARTUP_TIMEOUT_MS
+      );
     }
     return this.worker;
   }
@@ -96,13 +111,15 @@ export class MatcherClient {
       this.ensureWorker().postMessage(msg);
     } catch (e) {
       console.warn("[highlight] matcher worker unavailable:", e);
+      this.clearStartupTimer();
       this.worker = null;
       this.current = null;
       job.resolve(null);
       this.pump();
       return;
     }
-    this.armTimer();
+    // A worker that is still loading is covered by the startup timer.
+    if (this.ready) this.armTimer();
   }
 
   private armTimer(): void {
@@ -111,6 +128,12 @@ export class MatcherClient {
   }
 
   private onMessage(msg: MatcherResponse): void {
+    if (!this.ready) {
+      this.ready = true;
+      this.clearStartupTimer();
+      if (msg.type === "ready" && this.current) this.armTimer();
+    }
+    if (msg.type === "ready") return;
     if (!this.current || msg.reqId !== this.currentReqId) return;
     if (msg.type === "rule") {
       this.lastRule = msg.ruleId;
@@ -124,9 +147,26 @@ export class MatcherClient {
     this.pump();
   }
 
+  /**
+   * The worker did not load in time. No rule is to blame, and an immediate
+   * retry would wait for another cold start, so the job fails.
+   */
+  private failStartup(): void {
+    this.startupTimer = null;
+    console.warn("[highlight] matcher worker did not start in time");
+    this.clearTimer();
+    this.worker?.terminate();
+    this.worker = null;
+    const job = this.current;
+    this.current = null;
+    job?.resolve(null);
+    this.pump();
+  }
+
   /** Kills the worker; on timeout pauses the running rule and retries once. */
   private restart(timedOut: boolean): void {
     this.clearTimer();
+    this.clearStartupTimer();
     this.worker?.terminate();
     this.worker = null;
     const job = this.current;
@@ -143,6 +183,13 @@ export class MatcherClient {
       }
     }
     this.pump();
+  }
+
+  private clearStartupTimer(): void {
+    if (this.startupTimer) {
+      clearTimeout(this.startupTimer);
+      this.startupTimer = null;
+    }
   }
 
   private clearTimer(): void {
