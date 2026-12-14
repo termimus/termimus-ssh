@@ -545,6 +545,21 @@ impl Database {
         Ok(items)
     }
 
+    /// Writes a bulk host import in one transaction: the folders (parents
+    /// before children), then the hosts. Either everything is saved or, on
+    /// any error, nothing is.
+    pub fn import_hosts(&self, folders: &[Folder], hosts: &[Host]) -> Result<()> {
+        let conn = self.conn.lock();
+        let tx = conn.unchecked_transaction()?;
+        for folder in folders {
+            self.save_folder(folder)?;
+        }
+        for host in hosts {
+            self.save_host(host)?;
+        }
+        tx.commit()
+    }
+
     pub fn list_folders(&self) -> Result<Vec<Folder>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare("SELECT id, name, parent_id, created_at, updated_at FROM folders ORDER BY name ASC")?;
@@ -1715,6 +1730,48 @@ mod tests {
 
     fn test_db() -> Database {
         Database::open_in_memory().unwrap()
+    }
+
+    fn import_host(id: &str, folder_id: Option<&str>) -> Host {
+        Host {
+            id: id.into(),
+            folder_id: folder_id.map(Into::into),
+            label: id.into(),
+            address: "10.0.0.1".into(),
+            port: 22,
+            username: "root".into(),
+            auth_method: "password".into(),
+            credential_id: None,
+            tags: vec![],
+            last_connected_at: None,
+            os_icon: None,
+            jump_host_id: None,
+            created_at: T0.into(),
+            updated_at: T0.into(),
+        }
+    }
+
+    #[test]
+    fn import_hosts_writes_folders_and_hosts() {
+        let db = test_db();
+        db.import_hosts(&[folder("g1")], &[import_host("h1", Some("g1")), import_host("h2", None)])
+            .unwrap();
+        assert_eq!(db.list_folders().unwrap().len(), 1);
+        assert_eq!(db.list_hosts().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn import_hosts_is_all_or_nothing() {
+        let db = test_db();
+        // The second host's folder does not exist (folder_id is a foreign
+        // key), so the write fails after the folder and first host.
+        let result = db.import_hosts(
+            &[folder("g1")],
+            &[import_host("h1", Some("g1")), import_host("h2", Some("missing"))],
+        );
+        assert!(result.is_err());
+        assert!(db.list_folders().unwrap().is_empty());
+        assert!(db.list_hosts().unwrap().is_empty());
     }
 
     fn known_host(fingerprint: &str) -> KnownHost {

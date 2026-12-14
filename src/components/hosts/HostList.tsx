@@ -21,6 +21,7 @@ import {
   Rows2,
   RefreshCw,
   Check,
+  Upload,
 } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { useHostStore } from "../../stores/useHostStore";
@@ -31,6 +32,7 @@ import { useConfirmStore } from "../../stores/useConfirmStore";
 import { useWorkspaceStore } from "../../stores/useWorkspaceStore";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { FolderModal } from "./FolderModal";
+import { HostImportModal } from "./HostImportModal";
 import { Host, Folder } from "../../lib/api";
 import { buildFolderTree, countHostsRecursive } from "../../lib/folderTree";
 import { DistroBadge } from "./DistroBadge";
@@ -104,6 +106,7 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
 
   const [selectedTag, setSelectedTag] = useState<string>("All");
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [activeMenuHostId, setActiveMenuHostId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -383,6 +386,11 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
     >
       {/* Folder create/rename modal */}
       <FolderModal />
+      <HostImportModal
+        isOpen={isImportOpen}
+        onClose={() => setIsImportOpen(false)}
+        defaultFolderId={selectedFolderId}
+      />
 
       {/* Top Search & Actions Bar */}
       <div className="mb-6 flex flex-col gap-2.5 min-w-0">
@@ -464,6 +472,16 @@ export function HostList({ onOpenTerminal, onOpenSftp, onOpenTunnels }: HostList
                 <List size={15} />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setIsImportOpen(true)}
+              title={t("hosts.import.title")}
+              className="flex items-center gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-high)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors shadow-sm shrink-0 cursor-pointer"
+            >
+              <Upload size={14} />
+              <span>{t("hosts.import.button")}</span>
+            </button>
 
             <button
               type="button"
