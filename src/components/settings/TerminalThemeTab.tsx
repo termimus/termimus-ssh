@@ -299,19 +299,17 @@ export function TerminalThemeTab() {
             </div>
           </div>
 
-          {(["cursorWarp", "copyShine"] as const).map((key) => (
-            <div key={key} className="p-5 flex items-center justify-between gap-4">
-              <div className="space-y-0.5">
-                <p className="font-semibold text-[var(--text-primary)]">{t(`settings.terminal.${key}`)}</p>
-                <p className="text-[11px] text-[var(--text-muted)]">{t(`settings.terminal.${key}Desc`)}</p>
-              </div>
-              <Toggle
-                checked={effects[key]}
-                onChange={(v) => setEffects({ [key]: v })}
-                label={t(`settings.terminal.${key}`)}
-              />
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.cursorWarp")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.cursorWarpDesc")}</p>
             </div>
-          ))}
+            <Toggle
+              checked={effects.cursorWarp}
+              onChange={(v) => setEffects({ cursorWarp: v })}
+              label={t("settings.terminal.cursorWarp")}
+            />
+          </div>
         </div>
       </div>
 
@@ -446,15 +444,28 @@ export function TerminalThemeTab() {
           </p>
         </div>
 
-        <div className="p-5 flex items-center justify-between gap-4 text-xs">
-          <p className="font-semibold text-[var(--text-primary)]">
-            {t("settings.terminal.clipboardTitle")}
-          </p>
-          <Toggle
-            checked={selectToCopyPaste}
-            onChange={setSelectToCopyPaste}
-            label={t("settings.terminal.clipboardTitle")}
-          />
+        <div className="divide-y divide-[var(--border)] text-xs">
+          <div className="p-5 flex items-center justify-between gap-4">
+            <p className="font-semibold text-[var(--text-primary)]">
+              {t("settings.terminal.clipboardTitle")}
+            </p>
+            <Toggle
+              checked={selectToCopyPaste}
+              onChange={setSelectToCopyPaste}
+              label={t("settings.terminal.clipboardTitle")}
+            />
+          </div>
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.copyShine")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.copyShineDesc")}</p>
+            </div>
+            <Toggle
+              checked={effects.copyShine}
+              onChange={(v) => setEffects({ copyShine: v })}
+              label={t("settings.terminal.copyShine")}
+            />
+          </div>
         </div>
       </div>
 
