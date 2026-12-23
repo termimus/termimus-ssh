@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Terminal animations** — two optional effects in Settings → Terminal &
   Theme, both off by default: the cursor stretches to its new position when
   it jumps, and a light sweeps across the selected text when you copy it. They
-  stay off when your system asks for reduced motion.
+  stay off when your system asks for reduced motion. (#110)
 
 ### Changed
 
