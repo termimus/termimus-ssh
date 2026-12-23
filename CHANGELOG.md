@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#70, part of #64)
 - **Model list for AI providers** — the Model Identifier field now has a list
   of the models your provider offers, for OpenAI-compatible services, Anthropic
-  and Ollama. Type to filter it, or enter any other model name.
+  and Ollama. Type to filter it, or enter any other model name. (#112)
 
 ### Changed
 
