@@ -101,6 +101,8 @@ export const settingsId: typeof settingsEn = {
     cursorDesc: "Bentuk dan perilaku kedipan kursor.",
     cursorStyle: "Gaya Kursor",
     cursorBlink: "Kursor Berkedip",
+    gpuTitle: "Render GPU",
+    gpuDesc: "Garis kotak dan panah prompt tersambung utuh. Matikan jika terminal tampak salah atau lambat.",
     cursorStyleBar: "Garis Tegak (Bar)",
     cursorStyleBlock: "Kotak (Block)",
     cursorStyleUnderline: "Garis Bawah (Underline)",

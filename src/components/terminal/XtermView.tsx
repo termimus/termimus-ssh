@@ -34,6 +34,7 @@ import {
   resumePausedRulesOnSettingsChange,
 } from "../../lib/highlight/TerminalHighlighter";
 import { getMatcher } from "../../lib/highlight/matcherClient";
+import { TerminalRenderer } from "../../lib/terminalRenderer";
 import { DEFAULT_PROFILE_ID } from "../../lib/highlight/builtins";
 import { findPaneContainingTab } from "../../lib/layoutTree";
 import { ConnectionProgress, ConnectionLog } from "./ConnectionProgress";
@@ -95,6 +96,8 @@ interface TerminalSessionEntry {
   extendedKeyState: ExtendedKeyState;
   lastSize: { cols: number; rows: number };
   lastPixelSize?: { width: number; height: number };
+  /** Draws the terminal with WebGL while it is on screen. */
+  renderer: TerminalRenderer;
   // Keyword highlighting (decoration overlays — never touches the buffer).
   highlighter: TerminalHighlighter | null;
   // Persist connection progress state across remounts so logs are never lost
@@ -350,6 +353,12 @@ function applyAppearanceToEntry(entry: TerminalSessionEntry, sessionId?: string)
       entry.element.parentElement.style.backgroundColor = themeBg;
     }
   }
+  fitEntry(entry, sessionId);
+  entry.highlighter?.refresh();
+}
+
+/** Refits a terminal after its cell size changed and reports a new grid size. */
+function fitEntry(entry: TerminalSessionEntry, sessionId?: string, isLocal = false) {
   try {
     entry.fitAddon.fit();
     const cols = entry.term.cols;
@@ -358,14 +367,13 @@ function applyAppearanceToEntry(entry: TerminalSessionEntry, sessionId?: string)
       if (entry.lastSize.cols !== cols || entry.lastSize.rows !== rows) {
         entry.lastSize = { cols, rows };
         if (sessionId) {
-          api.resizeSsh(sessionId, cols, rows).catch(() => {});
+          (isLocal ? api.resizeLocalPty : api.resizeSsh)(sessionId, cols, rows).catch(() => {});
         }
       }
     }
   } catch {
     // ignore fit during layout animation
   }
-  entry.highlighter?.refresh();
 }
 
 /**
@@ -676,6 +684,12 @@ export function disposeTerminalSession(sessionId: string) {
   entry.highlighter = null;
 
   try {
+    entry.renderer.dispose();
+  } catch {
+    // ignore
+  }
+
+  try {
     entry.dataDisposable.dispose();
   } catch {
     // ignore
@@ -733,6 +747,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
   const themeId = useTerminalThemeStore((s) => s.themeId);
   const currentTheme = getTerminalTheme(themeId);
   const themeBg = currentTheme.xterm.background ?? "#0a0e14";
+  const gpuRendering = useTerminalThemeStore((s) => s.gpuRendering);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -1199,6 +1214,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         searchAddon,
         element: domWrapper,
         hasConnected: false,
+        renderer: new TerminalRenderer(term, () => {
+          const poolEntry = terminalPool.get(sessionId);
+          if (poolEntry) fitEntry(poolEntry, sessionId, isLocal);
+        }),
         unlistenFns,
         dataDisposable,
         titleDisposable,
@@ -1336,6 +1355,16 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
     return () => cancelAnimationFrame(frame);
   }, [visible, isFocused, sessionId, isLocal]);
+
+  // Hidden terminals give their WebGL context back (see TerminalRenderer).
+  useEffect(() => {
+    const entry = terminalPool.get(sessionId);
+    if (!entry) return;
+    if (entry.renderer.setGpu(visible && gpuRendering) && visible) {
+      fitEntry(entry, sessionId, isLocal);
+      lastSizeRef.current = entry.lastSize;
+    }
+  }, [visible, gpuRendering, sessionId, isLocal]);
 
   // React to theme/font/highlight changes from Settings without reconnecting.
   useEffect(() => {

@@ -71,6 +71,8 @@ export function TerminalThemeTab() {
   const highlight = useTerminalThemeStore((s) => s.highlight);
   const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
   const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
+  const gpuRendering = useTerminalThemeStore((s) => s.gpuRendering);
+  const setGpuRendering = useTerminalThemeStore((s) => s.setGpuRendering);
   const pausedRules = useSyncExternalStore(subscribePaused, pausedSnapshot);
   const matcherAvailable = useSyncExternalStore(subscribeMatcherStatus, matcherAvailableSnapshot);
   const resetDefaults = useTerminalThemeStore((s) => s.resetDefaults);
@@ -295,6 +297,20 @@ export function TerminalThemeTab() {
               />
               <span className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.cursorBlink")}</span>
             </div>
+          </div>
+
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.gpuTitle")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t("settings.terminal.gpuDesc")}
+              </p>
+            </div>
+            <Toggle
+              checked={gpuRendering}
+              onChange={setGpuRendering}
+              label={t("settings.terminal.gpuTitle")}
+            />
           </div>
         </div>
       </div>

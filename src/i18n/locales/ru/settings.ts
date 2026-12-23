@@ -99,6 +99,8 @@ export const settingsRu = {
     cursorDesc: "Форма и мигание курсора.",
     cursorStyle: "Форма курсора",
     cursorBlink: "Мигающий курсор",
+    gpuTitle: "Отрисовка на видеокарте",
+    gpuDesc: "Сплошные рамки и стрелки в приглашении. Выключите, если терминал отображается неправильно или медленно.",
     cursorStyleBar: "Вертикальная черта",
     cursorStyleBlock: "Блок",
     cursorStyleUnderline: "Подчёркивание",

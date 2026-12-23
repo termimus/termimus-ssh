@@ -99,6 +99,8 @@ export const settingsEn = {
     cursorDesc: "Shape and blink behavior.",
     cursorStyle: "Cursor Style",
     cursorBlink: "Blinking Cursor",
+    gpuTitle: "GPU Rendering",
+    gpuDesc: "Solid box borders and prompt arrows. Turn off if the terminal looks wrong or slow.",
     cursorStyleBar: "Bar",
     cursorStyleBlock: "Block",
     cursorStyleUnderline: "Underline",

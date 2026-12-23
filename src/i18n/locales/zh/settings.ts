@@ -101,6 +101,8 @@ export const settingsZh: typeof settingsEn = {
     cursorDesc: "光标形状与闪烁效果。",
     cursorStyle: "光标样式",
     cursorBlink: "光标闪烁",
+    gpuTitle: "GPU 渲染",
+    gpuDesc: "边框线条和提示符箭头连续无缝。如果终端显示异常或变慢，请关闭。",
     cursorStyleBar: "竖线 (Bar)",
     cursorStyleBlock: "方块 (Block)",
     cursorStyleUnderline: "下划线 (Underline)",
