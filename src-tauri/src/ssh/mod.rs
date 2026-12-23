@@ -563,6 +563,8 @@ pub struct AuthPromptPayload {
     pub name: String,
     pub instructions: String,
     pub prompts: Vec<AuthPromptField>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub security_key: Option<&'static str>,
 }
 
 /// How a prompt names the server asking: `user@host`, with the port when it is
@@ -588,25 +590,52 @@ pub fn answer_auth_prompt(request_id: &str, responses: Option<Vec<String>>) -> R
     Ok(())
 }
 
-async fn ask_auth_prompt(app: &AppHandle, payload: AuthPromptPayload) -> Result<Vec<String>, String> {
-    let (tx, rx) = oneshot::channel();
-    let id = payload.request_id.clone();
-    PENDING_AUTH_PROMPTS.lock().unwrap().insert(id.clone(), tx);
+struct AuthPromptGuard<'a> {
+    app: &'a AppHandle,
+    id: String,
+}
 
-    if let Err(e) = app.emit("ssh-auth-prompt", payload) {
-        PENDING_AUTH_PROMPTS.lock().unwrap().remove(&id);
-        return Err(format!("Could not show authentication prompt: {e}"));
+impl Drop for AuthPromptGuard<'_> {
+    fn drop(&mut self) {
+        PENDING_AUTH_PROMPTS.lock().unwrap().remove(&self.id);
+        let _ = self.app.emit("ssh-auth-prompt-closed", &self.id);
     }
+}
 
-    let res = tokio::time::timeout(AUTH_PROMPT_TIMEOUT, rx).await;
-    PENDING_AUTH_PROMPTS.lock().unwrap().remove(&id);
-    match res {
+type AuthPromptReceiver = oneshot::Receiver<Option<Vec<String>>>;
+
+fn open_auth_prompt(
+    app: &AppHandle,
+    payload: AuthPromptPayload,
+) -> Result<(AuthPromptGuard<'_>, AuthPromptReceiver), String> {
+    let (tx, rx) = oneshot::channel();
+    let guard = AuthPromptGuard { app, id: payload.request_id.clone() };
+    PENDING_AUTH_PROMPTS.lock().unwrap().insert(guard.id.clone(), tx);
+    app.emit("ssh-auth-prompt", payload)
+        .map_err(|e| format!("Could not show authentication prompt: {e}"))?;
+    Ok((guard, rx))
+}
+
+pub(crate) async fn ask_auth_prompt(app: &AppHandle, payload: AuthPromptPayload) -> Result<Vec<String>, String> {
+    let (_guard, rx) = open_auth_prompt(app, payload)?;
+    match tokio::time::timeout(AUTH_PROMPT_TIMEOUT, rx).await {
         Ok(Ok(Some(responses))) => Ok(responses),
-        Ok(_) => Err("Authentication cancelled".to_string()),
-        Err(_) => {
-            let _ = app.emit("ssh-auth-prompt-closed", &id);
-            Err("Timed out waiting for authentication input".to_string())
-        }
+        Ok(_) => Err("Authentication cancelled".into()),
+        Err(_) => Err("Timed out waiting for authentication input".into()),
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) async fn with_security_key_touch<T>(
+    app: &AppHandle,
+    payload: AuthPromptPayload,
+    operation: impl std::future::Future<Output = T>,
+) -> Result<T, String> {
+    let (_guard, cancel) = open_auth_prompt(app, payload)?;
+    tokio::select! {
+        biased;
+        _ = cancel => Err("Security key authentication cancelled".into()),
+        result = operation => Ok(result),
     }
 }
 
@@ -624,6 +653,7 @@ pub async fn authenticate<H: Handler>(
     username: &str,
     auth: &SshAuth,
 ) -> Result<(), String> {
+    let mut using_security_key = false;
     let first = match auth {
         SshAuth::Password(password) => handle
             .authenticate_password(username, password)
@@ -632,7 +662,34 @@ pub async fn authenticate<H: Handler>(
         SshAuth::PrivateKey { pem, passphrase } => {
             let key_pair = decode_secret_key(pem, passphrase.as_deref())
                 .map_err(|e| format!("Invalid private key: {e}"))?;
-            authenticate_publickey_smart(handle, username, key_pair).await?
+            using_security_key = crate::sshkey::is_security_key(key_pair.algorithm());
+            if using_security_key {
+                let Some(app) = app else {
+                    return Err("Background probes do not use FIDO2 security keys".into());
+                };
+                #[cfg(target_os = "linux")]
+                {
+                    let mut signer = crate::fido::SecurityKeySigner::new(app, target, &key_pair)?;
+                    let result = handle
+                        .authenticate_publickey_with(username, key_pair.public_key().clone(), None, &mut signer)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    // An unsigned public-key probe cannot establish partial authentication.
+                    if !signer.signed() && matches!(&result,
+                        AuthResult::Success | AuthResult::Failure { partial_success: true, .. })
+                    {
+                        return Err("Server accepted security-key authentication without a signature".into());
+                    }
+                    result
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    let _ = app;
+                    return Err("FIDO2 security-key SSH authentication is currently supported only on Linux".into());
+                }
+            } else {
+                authenticate_publickey_smart(handle, username, key_pair).await?
+            }
         }
         SshAuth::Agent => authenticate_agent(handle, username).await?,
         // An agent that is missing, empty or refuses to sign is not an
@@ -675,6 +732,10 @@ pub async fn authenticate<H: Handler>(
         }
     };
     let Some(app) = app else { return Err(primary_rejected) };
+    // A rejected security key never falls back to another login method.
+    if using_security_key && !partial_success {
+        return Err(primary_rejected);
+    }
     if !remaining.contains(&MethodKind::KeyboardInteractive) {
         if matches!(auth, SshAuth::Interactive) && remaining.contains(&MethodKind::Password) {
             return authenticate_prompted_password(handle, app, target, username).await;
@@ -736,6 +797,7 @@ pub async fn authenticate<H: Handler>(
                     target: target.to_string(),
                     name,
                     instructions,
+                    security_key: None,
                     prompts: prompts
                         .into_iter()
                         .map(|p| AuthPromptField { prompt: p.prompt, echo: p.echo })
@@ -778,6 +840,7 @@ async fn authenticate_prompted_password<H: Handler>(
                 target: target.to_string(),
                 name: String::new(),
                 instructions,
+                security_key: None,
                 prompts: vec![AuthPromptField {
                     prompt: "Password:".to_string(),
                     echo: false,
