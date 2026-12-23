@@ -8,6 +8,7 @@ import { keychainRu } from "./ru/keychain";
 import { workspacesRu } from "./ru/workspaces";
 import { tunnelsRu } from "./ru/tunnels";
 import { snippetsRu } from "./ru/snippets";
+import { knownHostsRu } from "./ru/knownHosts";
 import { vaultRu } from "./ru/vault";
 import { settingsRu } from "./ru/settings";
 import { aiRu } from "./ru/ai";
@@ -22,6 +23,7 @@ export const ru: TranslationSchema = {
   workspaces: workspacesRu,
   tunnels: tunnelsRu,
   snippets: snippetsRu,
+  knownHosts: knownHostsRu,
   vault: vaultRu,
   settings: settingsRu,
   ai: aiRu,

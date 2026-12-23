@@ -7,6 +7,7 @@ export const navigationZh: typeof navigationEn = {
   sftp: "SFTP 浏览器",
   snippets: "代码片段与脚本",
   tunnels: "端口转发",
+  knownHosts: "已知主机",
   settings: "设置",
   update: "更新",
   home: "首页",

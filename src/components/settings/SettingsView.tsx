@@ -1,9 +1,8 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import {
   Archive,
   Lock,
   LockOpen,
-  ShieldCheck,
   KeyRound,
   Fingerprint,
   Timer,
@@ -11,10 +10,6 @@ import {
   CheckCircle2,
   Loader2,
   X,
-  Server,
-  RotateCw,
-  Trash2,
-  ShieldAlert,
   Palette,
   Cloud,
   SlidersHorizontal,
@@ -27,7 +22,6 @@ import { SyncSection } from "../sync/SyncSection";
 import { TerminalThemeTab } from "./TerminalThemeTab";
 import { AiSettingsTab } from "./AiSettingsTab";
 import { useVaultStore } from "../../stores/useVaultStore";
-import { useKnownHostsStore } from "../../stores/useKnownHostsStore";
 import { useConfirmStore } from "../../stores/useConfirmStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
 import {
@@ -38,12 +32,11 @@ import { CustomSelect } from "../ui/CustomSelect";
 import { api } from "../../lib/api";
 import { useSyncStore } from "../../stores/useSyncStore";
 
-type SettingsTab = "general" | "security" | "terminal" | "sync" | "ai" | "known_hosts" | "backup";
+type SettingsTab = "general" | "security" | "terminal" | "sync" | "ai" | "backup";
 
 export function SettingsView() {
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<SettingsTab>("general");
-  const { knownHosts } = useKnownHostsStore();
   const { hasUpdate } = useUpdateStore();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -51,7 +44,6 @@ export function SettingsView() {
     id: SettingsTab;
     label: string;
     icon: typeof Lock | typeof SlidersHorizontal;
-    badge?: number;
     badgeDot?: boolean;
   }[] = [
     { id: "general", label: t("settings.tabs.general"), icon: SlidersHorizontal, badgeDot: hasUpdate },
@@ -59,12 +51,6 @@ export function SettingsView() {
     { id: "terminal", label: t("settings.tabs.terminal"), icon: Palette },
     { id: "sync", label: t("settings.tabs.sync"), icon: Cloud },
     { id: "ai", label: t("settings.tabs.ai"), icon: Sparkles },
-    {
-      id: "known_hosts",
-      label: t("settings.tabs.knownHosts"),
-      icon: ShieldCheck,
-      badge: knownHosts.length || undefined,
-    },
     { id: "backup", label: t("settings.tabs.backup"), icon: Archive },
   ];
 
@@ -91,7 +77,7 @@ export function SettingsView() {
               aria-label="Settings sections"
               className="inline-flex items-center gap-1 p-1 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] shrink-0"
             >
-              {tabs.map(({ id, label, icon: Icon, badge, badgeDot }) => {
+              {tabs.map(({ id, label, icon: Icon, badgeDot }) => {
                 const active = activeTab === id;
                 return (
                   <button
@@ -118,17 +104,6 @@ export function SettingsView() {
                       }`}
                     />
                     <span className="whitespace-nowrap">{label}</span>
-                    {badge !== undefined && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-mono leading-none transition-colors duration-150 ${
-                          active
-                            ? "bg-[var(--primary)]/20 text-[var(--primary)] font-semibold"
-                            : "bg-[var(--surface-highest)] text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {badge}
-                      </span>
-                    )}
                     {badgeDot && (
                       <span className="h-1.5 w-1.5 rounded-full bg-[var(--primary)] animate-pulse" />
                     )}
@@ -151,7 +126,6 @@ export function SettingsView() {
           {activeTab === "terminal" && <TerminalThemeTab />}
           {activeTab === "sync" && <SyncSection />}
           {activeTab === "ai" && <AiSettingsTab />}
-          {activeTab === "known_hosts" && <KnownHostsTab />}
           {activeTab === "backup" && <BackupRestoreSection />}
         </div>
       </div>
@@ -440,123 +414,6 @@ function SecurityVaultTab() {
       {isChangePasswordOpen && (
         <ChangePasswordModal onClose={() => setIsChangePasswordOpen(false)} />
       )}
-    </div>
-  );
-}
-
-// ══════════════════════════════════════════════════════════════════════════════
-// TAB 2: TRUSTED HOST KEYS (TOFU)
-// ══════════════════════════════════════════════════════════════════════════════
-
-function KnownHostsTab() {
-  const { t } = useTranslation();
-  const { knownHosts, isLoading, refresh, resetKnownHost } = useKnownHostsStore();
-
-  useEffect(() => {
-    if (knownHosts.length === 0) {
-      refresh();
-    }
-  }, [knownHosts.length, refresh]);
-
-  function handleReset(address: string, port: number) {
-    useConfirmStore.getState().confirm({
-      title: "Reset Trusted Host Key",
-      message: `Reset trusted host key for ${address}:${port}? Termimus will accept the server's new key on your next connection (Trust On First Use).`,
-      confirmLabel: "Reset Key",
-      isDanger: false,
-      onConfirm: async () => {
-        await resetKnownHost(address, port);
-      },
-    });
-  }
-
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] overflow-hidden shadow-sm">
-        {/* toolbar */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border)] bg-[var(--surface-container)]/30">
-          <div>
-            <h4 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
-              <ShieldCheck size={16} className="text-[var(--primary)]" />
-              {t("settings.knownHosts.title")}
-            </h4>
-            <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-              {t("settings.knownHosts.subtitle")}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">
-              {knownHosts.length} host{knownHosts.length !== 1 ? "s" : ""}
-            </span>
-            <button
-              onClick={() => refresh()}
-              disabled={isLoading}
-              title="Refresh known hosts"
-              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--surface-container)] hover:text-white transition-colors cursor-pointer"
-            >
-              <RotateCw size={14} className={isLoading ? "animate-spin" : ""} />
-            </button>
-          </div>
-        </div>
-
-        {knownHosts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-14 text-center text-[var(--text-muted)]">
-            <Server size={36} className="mb-2 opacity-30" />
-            <p className="text-xs font-semibold text-[var(--text-primary)]">{t("settings.knownHosts.emptyHosts")}</p>
-            <p className="text-[11px] mt-1 max-w-sm text-[var(--text-muted)]">
-              {t("settings.knownHosts.subtitle")}
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--surface-container)] text-[10px] uppercase font-mono text-[var(--text-muted)] border-b border-[var(--border)]">
-                <tr>
-                  <th className="py-2.5 pl-5">{t("settings.knownHosts.colHost")}</th>
-                  <th className="py-2.5 px-3">{t("settings.knownHosts.colKeyType")}</th>
-                  <th className="py-2.5 px-3">{t("settings.knownHosts.colFingerprint")}</th>
-                  <th className="py-2.5 pr-5 text-right">{t("common.actions")}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--border)]/40 font-mono">
-                {knownHosts.map((kh) => (
-                  <tr
-                    key={`${kh.address}:${kh.port}`}
-                    className="hover:bg-[var(--surface-container)]/50 transition-colors"
-                  >
-                    <td className="py-3 pl-5 font-semibold text-[var(--text-primary)]">
-                      {kh.address}:{kh.port}
-                    </td>
-                    <td className="py-3 px-3 text-[var(--secondary)]">{kh.key_type}</td>
-                    <td className="py-3 px-3 text-[11px] text-[var(--primary)] font-mono select-all">
-                      {kh.fingerprint}
-                    </td>
-                    <td className="py-3 pr-5 text-right">
-                      <button
-                        onClick={() => handleReset(kh.address, kh.port)}
-                        title="Reset host key"
-                        className="inline-flex items-center gap-1 rounded bg-[var(--danger)]/10 px-2 py-1 text-[11px] text-[var(--danger)] hover:bg-[var(--danger)]/20 transition-colors border border-[var(--danger)]/20 cursor-pointer"
-                      >
-                        <Trash2 size={11} />
-                        <span>Reset</span>
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* MITM Security notice */}
-        <div className="flex items-start gap-2.5 border-t border-[var(--border)] bg-[var(--surface-container)]/30 px-5 py-3 text-[11px] text-[var(--text-secondary)]">
-          <ShieldAlert size={15} className="shrink-0 mt-0.5 text-[var(--warning)]" />
-          <span>
-            {t("settings.knownHosts.antiMitmNotice")}
-          </span>
-        </div>
-      </div>
     </div>
   );
 }

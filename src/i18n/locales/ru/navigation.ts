@@ -5,6 +5,7 @@ export const navigationRu = {
   sftp: "Файлы SFTP",
   snippets: "Сниппеты и скрипты",
   tunnels: "Переадресация портов",
+  knownHosts: "Известные хосты",
   settings: "Настройки",
   update: "Обновление",
   home: "Главная",

@@ -20,6 +20,7 @@ import { WorkspaceView } from "./components/workspaces/WorkspaceView";
 import { SftpView } from "./components/sftp/SftpView";
 import { TunnelView } from "./components/tunnels/TunnelView";
 import { SnippetView } from "./components/snippets/SnippetView";
+import { KnownHostsView } from "./components/known-hosts/KnownHostsView";
 import { KeychainView } from "./components/keychain/KeychainView";
 import { ConfirmModal } from "./components/layout/ConfirmModal";
 import { AuthPromptModal } from "./components/terminal/AuthPromptModal";
@@ -27,6 +28,7 @@ import { HostKeyChangedModal } from "./components/terminal/HostKeyChangedModal";
 import { SnippetModal } from "./components/snippets/SnippetModal";
 import { SettingsView } from "./components/settings/SettingsView";
 import { useKeychainStore } from "./stores/useKeychainStore";
+import { useKnownHostsStore } from "./stores/useKnownHostsStore";
 import { useUpdateStore } from "./stores/useUpdateStore";
 import { useAutoLock } from "./hooks/useAutoLock";
 import { useLiveSync } from "./hooks/useLiveSync";
@@ -119,6 +121,14 @@ function App() {
       useWorkspaceStore.getState().refresh();
     }
   }, [isUnlocked, refreshHosts, refreshKeychain]);
+
+  // Connections record host keys in the backend, so reload the list whenever
+  // the sidebar (badge) or the Known Hosts page can be seen.
+  useEffect(() => {
+    if (isUnlocked && activeNav !== "terminal") {
+      useKnownHostsStore.getState().refresh();
+    }
+  }, [isUnlocked, activeNav]);
 
   // When a new tab/session is opened, switch to the terminal view;
   // when all tabs close, automatically return to hosts view.
@@ -224,6 +234,12 @@ function App() {
           {visitedTabs.has("snippets") && (
             <PageView active={activeNav === "snippets"} scope="snippets">
               <SnippetView />
+            </PageView>
+          )}
+
+          {visitedTabs.has("known_hosts") && (
+            <PageView active={activeNav === "known_hosts"} scope="known_hosts">
+              <KnownHostsView />
             </PageView>
           )}
 

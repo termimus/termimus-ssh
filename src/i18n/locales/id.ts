@@ -8,6 +8,7 @@ import { keychainId } from "./id/keychain";
 import { workspacesId } from "./id/workspaces";
 import { tunnelsId } from "./id/tunnels";
 import { snippetsId } from "./id/snippets";
+import { knownHostsId } from "./id/knownHosts";
 import { vaultId } from "./id/vault";
 import { settingsId } from "./id/settings";
 import { aiId } from "./id/ai";
@@ -22,6 +23,7 @@ export const id: TranslationSchema = {
   workspaces: workspacesId,
   tunnels: tunnelsId,
   snippets: snippetsId,
+  knownHosts: knownHostsId,
   vault: vaultId,
   settings: settingsId,
   ai: aiId,

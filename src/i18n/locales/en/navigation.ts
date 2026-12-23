@@ -5,6 +5,7 @@ export const navigationEn = {
   sftp: "SFTP Browser",
   snippets: "Snippets & Scripts",
   tunnels: "Port Forwarding",
+  knownHosts: "Known Hosts",
   settings: "Settings",
   update: "Update",
   home: "Home",

@@ -7,7 +7,6 @@ export const settingsEn = {
     terminal: "Terminal & Theme",
     sync: "Self-Hosted Sync",
     ai: "AI Copilot",
-    knownHosts: "Trusted Host Keys",
     backup: "Backup & Restore",
   },
   general: {
@@ -197,16 +196,6 @@ export const settingsEn = {
     vaultMismatchAction: "Replace local data with server copy",
     vaultMismatchConfirm: "Replace ALL local data on this device with the sync server copy?\n\nA safety snapshot of your current data is saved first. Afterwards, unlock the vault with the master password used on the other device.",
     vaultMismatchReplacing: "Replacing...",
-  },
-  knownHosts: {
-    title: "Trusted Host Keys (TOFU)",
-    subtitle: "Fingerprints recorded on first connection to protect against MITM attacks.",
-    colHost: "Host & Port",
-    colKeyType: "Key Type",
-    colFingerprint: "SHA-256 Fingerprint",
-    colAddedAt: "First Trusted",
-    emptyHosts: "No trusted host keys recorded yet.",
-    antiMitmNotice: "Anti-MITM Protection: If a server's fingerprint changes unexpectedly, Termimus aborts the connection immediately.",
   },
   backup: {
     title: "Backup & Restore",

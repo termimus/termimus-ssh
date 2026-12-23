@@ -8,6 +8,7 @@ import { keychainZh } from "./zh/keychain";
 import { workspacesZh } from "./zh/workspaces";
 import { tunnelsZh } from "./zh/tunnels";
 import { snippetsZh } from "./zh/snippets";
+import { knownHostsZh } from "./zh/knownHosts";
 import { vaultZh } from "./zh/vault";
 import { settingsZh } from "./zh/settings";
 import { aiZh } from "./zh/ai";
@@ -22,6 +23,7 @@ export const zh: TranslationSchema = {
   workspaces: workspacesZh,
   tunnels: tunnelsZh,
   snippets: snippetsZh,
+  knownHosts: knownHostsZh,
   vault: vaultZh,
   settings: settingsZh,
   ai: aiZh,

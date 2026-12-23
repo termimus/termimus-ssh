@@ -9,7 +9,6 @@ export const settingsId: typeof settingsEn = {
     terminal: "Terminal & Tema",
     sync: "Sinkronisasi Mandiri",
     ai: "AI Copilot",
-    knownHosts: "Kunci Host Tepercaya",
     backup: "Cadangan & Pemulihan",
   },
   general: {
@@ -199,16 +198,6 @@ export const settingsId: typeof settingsEn = {
     vaultMismatchAction: "Ganti data lokal dengan salinan server",
     vaultMismatchConfirm: "Ganti SEMUA data lokal di perangkat ini dengan salinan dari server sinkronisasi?\n\nSnapshot pengaman data Anda saat ini disimpan terlebih dahulu. Setelah itu, buka vault dengan master password yang dipakai di perangkat lain.",
     vaultMismatchReplacing: "Mengganti...",
-  },
-  knownHosts: {
-    title: "Kunci Host Tepercaya (TOFU)",
-    subtitle: "Sidik jari dicatat saat koneksi pertama untuk melindungi dari serangan MITM.",
-    colHost: "Host & Port",
-    colKeyType: "Tipe Kunci",
-    colFingerprint: "Sidik Jari SHA-256",
-    colAddedAt: "Pertama Tepercaya",
-    emptyHosts: "Belum ada kunci host tepercaya yang dicatat.",
-    antiMitmNotice: "Perlindungan Anti-MITM: Jika sidik jari server berubah tanpa diduga, Termimus akan membatalkan koneksi seketika.",
   },
   backup: {
     title: "Cadangan & Pemulihan",

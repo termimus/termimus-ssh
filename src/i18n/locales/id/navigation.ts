@@ -7,6 +7,7 @@ export const navigationId: typeof navigationEn = {
   sftp: "Penjelajah SFTP",
   snippets: "Cuplikan Kode",
   tunnels: "Port Forwarding",
+  knownHosts: "Known Hosts",
   settings: "Pengaturan",
   update: "Pembaruan",
   home: "Beranda",

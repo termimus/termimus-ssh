@@ -9,7 +9,6 @@ export const settingsZh: typeof settingsEn = {
     terminal: "终端与主题",
     sync: "自建同步",
     ai: "AI 助手",
-    knownHosts: "受信任主机密钥",
     backup: "备份与恢复",
   },
   general: {
@@ -199,16 +198,6 @@ export const settingsZh: typeof settingsEn = {
     vaultMismatchAction: "用服务器副本替换本地数据",
     vaultMismatchConfirm: "确定用同步服务器上的副本替换本设备上的全部本地数据吗？\n\n系统会先保存当前数据的安全快照。之后请使用其他设备上的主密码解锁保险库。",
     vaultMismatchReplacing: "正在替换...",
-  },
-  knownHosts: {
-    title: "受信任主机密钥 (TOFU)",
-    subtitle: "首次连接时记录的主机指纹，用于抵御中间人 (MITM) 攻击。",
-    colHost: "主机与端口",
-    colKeyType: "密钥类型",
-    colFingerprint: "SHA-256 指纹",
-    colAddedAt: "初次信任时间",
-    emptyHosts: "尚未记录任何受信任的主机密钥。",
-    antiMitmNotice: "中间人攻击防护 (Anti-MITM)：若服务器的主机指纹发生非预期更改，Termimus 将立即终止连接。",
   },
   backup: {
     title: "备份与恢复",

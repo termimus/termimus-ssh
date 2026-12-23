@@ -7,6 +7,7 @@ import { keychainEn } from "./en/keychain";
 import { workspacesEn } from "./en/workspaces";
 import { tunnelsEn } from "./en/tunnels";
 import { snippetsEn } from "./en/snippets";
+import { knownHostsEn } from "./en/knownHosts";
 import { vaultEn } from "./en/vault";
 import { settingsEn } from "./en/settings";
 import { aiEn } from "./en/ai";
@@ -21,6 +22,7 @@ export const en = {
   workspaces: workspacesEn,
   tunnels: tunnelsEn,
   snippets: snippetsEn,
+  knownHosts: knownHostsEn,
   vault: vaultEn,
   settings: settingsEn,
   ai: aiEn,

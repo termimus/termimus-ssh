@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Known Hosts in the sidebar** — the trusted host keys list moved from Settings
+  to its own Known Hosts page in the sidebar, with a search box.
 - **Deleting a group** now moves its hosts and subgroups up to the parent
   group instead of to Ungrouped.
 - **Smarter keyword highlighting** — timestamps and code like `std::vec` are
