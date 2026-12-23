@@ -66,6 +66,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ctrl shortcuts on non-Latin keyboard layouts** — Ctrl+C, Ctrl+D and other
+  Ctrl+letter keys now work in the terminal when a layout such as Russian is
+  active. Copy, paste, search, select all and clear work there too.
+
 - **macOS: connections to local network hosts** — Termimus now asks for the
   macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
   longer fail with "No route to host" (error 65) when the app is opened from

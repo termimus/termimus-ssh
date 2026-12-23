@@ -59,6 +59,7 @@ import {
   resetExtendedKeyState,
   type ExtendedKeyState,
 } from "../../lib/extendedKeys";
+import { nonLatinControlByte, shortcutKey } from "../../lib/keyboardLayout";
 
 interface XtermViewProps {
   sessionId: string;
@@ -508,6 +509,7 @@ function bindTerminalShortcuts(
 
     const isMac = checkIsMac();
     const modKey = isMac ? event.metaKey : event.ctrlKey;
+    const key = shortcutKey(event);
 
     // Esc cancels an in-flight inline `# prompt` generation for this terminal.
     if (
@@ -572,8 +574,8 @@ function bindTerminalShortcuts(
 
     // Find / Search: Ctrl+F (Linux/Win) or Cmd+F (Mac)
     if (
-      (isMac && modKey && event.key.toLowerCase() === "f") ||
-      (!isMac && (event.ctrlKey || modKey) && event.key.toLowerCase() === "f")
+      (isMac && modKey && key === "f") ||
+      (!isMac && (event.ctrlKey || modKey) && key === "f")
     ) {
       event.preventDefault();
       onOpenSearch?.();
@@ -582,8 +584,8 @@ function bindTerminalShortcuts(
 
     // Copy: Ctrl+Shift+C (Linux/Win), Ctrl+Insert, or Cmd+C (Mac with selection)
     if (
-      (isMac && modKey && !event.shiftKey && event.key.toLowerCase() === "c" && term.hasSelection()) ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "c") ||
+      (isMac && modKey && !event.shiftKey && key === "c" && term.hasSelection()) ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "c") ||
       (!isMac && event.ctrlKey && event.key === "Insert")
     ) {
       event.preventDefault();
@@ -593,9 +595,9 @@ function bindTerminalShortcuts(
 
     // Paste: Ctrl+Shift+V, Ctrl+V, Shift+Insert, or Cmd+V
     if (
-      (isMac && modKey && !event.shiftKey && event.key.toLowerCase() === "v") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v") ||
-      (!isMac && event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "v") ||
+      (isMac && modKey && !event.shiftKey && key === "v") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "v") ||
+      (!isMac && event.ctrlKey && !event.shiftKey && key === "v") ||
       (event.shiftKey && event.key === "Insert")
     ) {
       event.preventDefault();
@@ -606,8 +608,8 @@ function bindTerminalShortcuts(
 
     // Select All: Ctrl+Shift+A (Linux/Win) or Cmd+A (Mac)
     if (
-      (isMac && modKey && event.key.toLowerCase() === "a") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "a")
+      (isMac && modKey && key === "a") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "a")
     ) {
       event.preventDefault();
       term.selectAll();
@@ -616,8 +618,8 @@ function bindTerminalShortcuts(
 
     // Clear Buffer: Ctrl+Shift+K (Linux/Win) or Cmd+Shift+K (Mac)
     if (
-      (isMac && modKey && event.shiftKey && event.key.toLowerCase() === "k") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "k")
+      (isMac && modKey && event.shiftKey && key === "k") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "k")
     ) {
       event.preventDefault();
       term.clear();
@@ -654,6 +656,15 @@ function bindTerminalShortcuts(
     if (event.shiftKey && event.key === "PageDown") {
       event.preventDefault();
       term.scrollPages(1);
+      return false;
+    }
+
+    // Ctrl+letter on a non-Latin layout: xterm does not encode it, so send the
+    // control byte that the same physical key produces on a Latin layout.
+    const controlByte = nonLatinControlByte(event);
+    if (controlByte !== null) {
+      event.preventDefault();
+      term.input(controlByte, true);
       return false;
     }
 
