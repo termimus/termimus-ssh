@@ -92,7 +92,7 @@ export const settingsEn = {
     fontFamily: "Font Family",
     fontFamilyDesc: "Bundled fonts include JetBrains Mono, Fira Code, and Nerd Font / Powerline symbols (100% offline). Monospaced fonts installed on this computer are listed too.",
     fontSize: "Font Size",
-    fontSizeRange: "Range 9 – 24 pt.",
+    fontSizeRange: "Range 9 – 24 px.",
     lineHeight: "Line Height",
     lineHeightRange: "Range 1.00 – 1.80.",
     cursorTitle: "Cursor Appearance",

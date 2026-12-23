@@ -94,7 +94,7 @@ export const settingsId: typeof settingsEn = {
     fontFamily: "Keluarga Font",
     fontFamilyDesc: "Font bawaan mencakup JetBrains Mono, Fira Code, dan simbol Nerd Font / Powerline (100% offline). Font monospace yang terpasang di komputer ini juga ditampilkan.",
     fontSize: "Ukuran Font",
-    fontSizeRange: "Rentang 9 – 24 pt.",
+    fontSizeRange: "Rentang 9 – 24 px.",
     lineHeight: "Jarak Baris",
     lineHeightRange: "Rentang 1.00 – 1.80.",
     cursorTitle: "Tampilan Kursor",

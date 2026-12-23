@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never saved. AppImage users need the system `libfido2` package.
   (#70, part of #64)
 
+- **Ghostty theme** — a new terminal color theme with the default colors of the
+  Ghostty terminal, in Settings → Terminal & Theme. (#111)
+
 - **Installed fonts in the terminal** — Settings → Terminal & Theme → Font
   Family now also lists the monospaced fonts installed on your computer, such
   as Nerd Font versions of Source Code Pro or Hack, with a search box. (#109)
@@ -83,6 +86,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as root) no longer shift the cursor or garble line editing. (#90)
 - **IP highlighting** — clock times like `14:41:16` are no longer highlighted
   as IPv6 addresses. (#89)
+- **Terminal font size unit** — Settings showed the font size in points (pt),
+  but the terminal has always used pixels. It now says px; the size of your
+  text does not change. (#111)
 - **Quick Connect to unsaved hosts** — typing an address such as
   `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
   instead of failing with "Host not found". Termimus uses your SSH agent if
