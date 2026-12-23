@@ -4,6 +4,7 @@ pub mod commands;
 pub mod db;
 #[cfg(target_os = "linux")]
 mod fido;
+pub mod fonts;
 pub mod hostimport;
 pub mod pty;
 pub mod sftp;
@@ -93,6 +94,7 @@ pub fn run() {
             commands::sftp_stat_many,
             commands::local_home_dir,
             commands::local_drives,
+            commands::list_monospace_fonts,
             commands::local_list,
             commands::local_mkdir,
             commands::local_delete,

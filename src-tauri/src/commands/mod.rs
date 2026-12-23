@@ -1297,6 +1297,13 @@ pub fn local_drives() -> Vec<String> {
     sftp::list_local_drives()
 }
 
+/// Installed monospaced font families. Reads every font file's header, so it
+/// runs on the blocking pool.
+#[tauri::command]
+pub async fn list_monospace_fonts() -> Result<Vec<String>, String> {
+    run_blocking(|| Ok(crate::fonts::monospace_families())).await
+}
+
 #[tauri::command]
 pub async fn local_list(path: Option<String>) -> Result<Vec<FileEntry>, String> {
     let p = match path {

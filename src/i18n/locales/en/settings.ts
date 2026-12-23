@@ -90,7 +90,7 @@ export const settingsEn = {
     fontTitle: "Font Settings",
     fontDesc: "Configure monospace typography for the terminal canvas.",
     fontFamily: "Font Family",
-    fontFamilyDesc: "Bundled fonts include JetBrains Mono, Fira Code, and Nerd Font / Powerline symbols (100% offline).",
+    fontFamilyDesc: "Bundled fonts include JetBrains Mono, Fira Code, and Nerd Font / Powerline symbols (100% offline). Monospaced fonts installed on this computer are listed too.",
     fontSize: "Font Size",
     fontSizeRange: "Range 9 – 24 px.",
     lineHeight: "Line Height",

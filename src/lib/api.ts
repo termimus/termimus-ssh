@@ -488,6 +488,8 @@ export const api = {
   getLocalHomeDir: () => invoke<string>("local_home_dir"),
   /** Drive roots such as "D:\\"; empty on Linux and macOS */
   listLocalDrives: () => invoke<string[]>("local_drives"),
+  /** Installed monospaced font families, sorted */
+  listMonospaceFonts: () => invoke<string[]>("list_monospace_fonts"),
   listLocal: (path?: string) => invoke<FileEntry[]>("local_list", { path: path ?? null }),
   mkdirLocal: (path: string) => invoke<void>("local_mkdir", { path }),
   deleteLocal: (path: string, isDir: boolean) =>

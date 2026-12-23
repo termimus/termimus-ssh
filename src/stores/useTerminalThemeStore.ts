@@ -5,6 +5,7 @@ import {
   getTerminalTheme,
   type TerminalTheme,
 } from "../lib/terminalThemes";
+import { TERMINAL_FONT_FAMILIES, normalizeFontFamily } from "../lib/terminalFonts";
 import type { TerminalEffectSettings } from "../lib/terminalEffects";
 import {
   defaultHighlightSettings,
@@ -16,22 +17,6 @@ export {
   DEFAULT_HIGHLIGHT_SETTINGS,
   type HighlightSettings,
 } from "./terminalThemeMigrate";
-
-export const TERMINAL_FONT_FAMILIES = [
-  "'JetBrains Mono', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'Fira Code', monospace",
-  "'Fira Code', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'JetBrains Mono', monospace",
-  "'Ubuntu Mono', 'DejaVu Sans Mono', 'Symbols Nerd Font Mono', 'Symbols Nerd Font', monospace",
-  "Consolas, 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'JetBrains Mono', monospace",
-  "Menlo, Monaco, 'Symbols Nerd Font Mono', 'Symbols Nerd Font', 'JetBrains Mono', monospace",
-] as const;
-
-export const TERMINAL_FONT_LABELS = [
-  "JetBrains Mono (Bundled)",
-  "Fira Code (Bundled)",
-  "Ubuntu / DejaVu Mono (Linux)",
-  "Consolas (Windows)",
-  "Menlo / Monaco (macOS)",
-] as const;
 
 export type TerminalCursorStyle = "bar" | "block" | "underline";
 
@@ -72,26 +57,6 @@ interface TerminalThemeState {
   resetDefaults: () => void;
   /** Resolved theme object for the current themeId (falls back to default). */
   getTheme: () => TerminalTheme;
-}
-
-export function normalizeFontFamily(family?: string): string {
-  if (!family) return TERMINAL_FONT_FAMILIES[0];
-  if (family.includes("Fira Code") && family.startsWith("'Fira Code'")) {
-    return TERMINAL_FONT_FAMILIES[1];
-  }
-  if (family.includes("Ubuntu") || family.includes("DejaVu")) {
-    return TERMINAL_FONT_FAMILIES[2];
-  }
-  if (family.includes("Consolas") && family.startsWith("Consolas")) {
-    return TERMINAL_FONT_FAMILIES[3];
-  }
-  if (family.includes("Menlo") && family.startsWith("Menlo")) {
-    return TERMINAL_FONT_FAMILIES[4];
-  }
-  if (family.includes("JetBrains Mono")) {
-    return TERMINAL_FONT_FAMILIES[0];
-  }
-  return family;
 }
 
 function clampFont(patch: Partial<TerminalFontSettings>): Partial<TerminalFontSettings> {
