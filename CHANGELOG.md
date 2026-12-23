@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never saved. AppImage users need the system `libfido2` package.
   (#70, part of #64)
 - **Terminal font weight** — choose Light, Regular or Medium for terminal text
-  in Settings → Terminal & Theme, for example when text looks too thick.
+  in Settings → Terminal & Theme, for example when text looks too thick. (#113)
 
 ### Changed
 
