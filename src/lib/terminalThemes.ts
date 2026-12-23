@@ -360,6 +360,7 @@ export interface TerminalAppearance {
   fontFamily: string;
   fontSize: number;
   lineHeight: number;
+  fontWeight: 300 | 400 | 500;
   cursorStyle: "bar" | "block" | "underline";
   cursorBlink: boolean;
 }
@@ -377,6 +378,7 @@ export function applyTerminalAppearance(
   term.options.fontFamily = font.fontFamily;
   term.options.fontSize = font.fontSize;
   term.options.lineHeight = font.lineHeight;
+  term.options.fontWeight = font.fontWeight;
   term.options.cursorStyle = font.cursorStyle;
   term.options.cursorBlink = font.cursorBlink;
   // xterm's canvas renderer caches rasterized glyphs in a texture atlas keyed

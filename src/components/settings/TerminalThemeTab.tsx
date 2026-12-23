@@ -18,6 +18,7 @@ import {
   TERMINAL_FONT_LABELS,
   normalizeFontFamily,
   type TerminalCursorStyle,
+  type TerminalFontWeight,
 } from "../../stores/useTerminalThemeStore";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { CustomSelect } from "../ui/CustomSelect";
@@ -265,6 +266,26 @@ export function TerminalThemeTab() {
               onChange={(e) => setFont({ lineHeight: Number(e.target.value) })}
               className="w-56 shrink-0 accent-[#00d2b4]"
             />
+          </div>
+
+          <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.fontWeight")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t("settings.terminal.fontWeightDesc")}
+              </p>
+            </div>
+            <div className="w-36 shrink-0">
+              <CustomSelect
+                value={String(font.fontWeight)}
+                onChange={(v) => setFont({ fontWeight: Number(v) as TerminalFontWeight })}
+                options={[
+                  { value: "300", label: t("settings.terminal.fontWeightLight") },
+                  { value: "400", label: t("settings.terminal.fontWeightRegular") },
+                  { value: "500", label: t("settings.terminal.fontWeightMedium") },
+                ]}
+              />
+            </div>
           </div>
 
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
