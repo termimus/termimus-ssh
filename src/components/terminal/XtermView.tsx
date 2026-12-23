@@ -29,7 +29,12 @@ import {
   applyTerminalAppearance,
   getTerminalTheme,
 } from "../../lib/terminalThemes";
-import { TerminalHighlighter } from "../../lib/terminalHighlighter";
+import {
+  TerminalHighlighter,
+  resumePausedRulesOnSettingsChange,
+} from "../../lib/highlight/TerminalHighlighter";
+import { getMatcher } from "../../lib/highlight/matcherClient";
+import { DEFAULT_PROFILE_ID } from "../../lib/highlight/builtins";
 import { findPaneContainingTab } from "../../lib/layoutTree";
 import { ConnectionProgress, ConnectionLog } from "./ConnectionProgress";
 import { TerminalSearchBar } from "./TerminalSearchBar";
@@ -86,6 +91,10 @@ interface TerminalSessionEntry {
 // Keeps active SSH sessions, PTY streams, and terminal buffers alive across
 // React layout reconciliations (splitting, moving tabs, un-splitting, resizing).
 const terminalPool = new Map<string, TerminalSessionEntry>();
+
+// App-wide, for the app's lifetime: any change to the highlight settings
+// resumes rules the matcher paused.
+resumePausedRulesOnSettingsChange(useTerminalThemeStore, getMatcher());
 
 /**
  * Extracts the last N lines from the active buffer of a pooled terminal session.
@@ -1123,7 +1132,8 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       const highlighter = new TerminalHighlighter(term, () => {
         const s = useTerminalThemeStore.getState();
         return {
-          enabled: s.highlight,
+          settings: s.highlight,
+          profileId: DEFAULT_PROFILE_ID,
           colors: getTerminalTheme(s.themeId).semantic,
         };
       });

@@ -79,7 +79,7 @@ Termimus — a self-hosted SSH/server manager desktop app (Termius clone), built
 - Frontend: `bun run build` (runs `tsc` + `vite build`) — must pass with zero TypeScript errors before considering a frontend change done.
 - Backend: `cd src-tauri && cargo check` — must compile clean (treat new warnings as things to fix, not ignore). CI also runs `cargo test --all-targets` and `cargo clippy --all-targets`.
 - Sync server (when `server/` changes): `cd server && go test ./...`.
-- Tests: Rust unit tests live in `#[cfg(test)]` modules in the same file (e.g. `ai/`, `db/`, `tunnel/relay.rs`, `sshkey/`); Go tests next to the code (`server/internal/hub/hub_test.go`). There are no frontend tests. Add unit tests for non-trivial backend logic (crypto, parsing, protocol relays, DB migrations/import). UI changes are verified manually via `bun run tauri dev`.
+- Tests: Rust unit tests live in `#[cfg(test)]` modules in the same file (e.g. `ai/`, `db/`, `tunnel/relay.rs`, `sshkey/`); Go tests next to the code (`server/internal/hub/hub_test.go`). Frontend logic that does not touch the DOM or Tauri (e.g. `src/lib/highlight/`) has `*.test.ts` files next to the code, run with `bun test` (built into Bun, no extra dependency; excluded from `tsc`). Add unit tests for non-trivial backend logic (crypto, parsing, protocol relays, DB migrations/import). UI changes are verified manually via `bun run tauri dev`.
 - Full production build: `bun run tauri build --bundles deb` (Linux). Slow (multi-minute Rust compile) — don't run it for routine changes, only when explicitly asked to produce a release artifact.
 
 ## Git
