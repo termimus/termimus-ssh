@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `~/.ssh/config` (Host aliases with HostName, User, Port and ProxyJump). A preview
   shows every row first, missing groups (such as `Prod/DB`) are created, and
   hosts that already exist can be skipped or updated. Passwords are never
-  imported; keys are linked by their Keychain name. A CSV template with
+  imported (you are asked for them when connecting); keys are linked by their Keychain name. A CSV template with
   examples can be downloaded from the dialog. (part of #87)
 
 ### Changed
@@ -50,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeatedly takes too long is paused instead of slowing the app, and
   Settings marks it with a Resume button; Settings also says when
   highlighting cannot run at all. (#93)
+- **Hosts without a saved password** — a host set to Password login with
+  the password field left empty, such as an imported host, no longer fails
+  with "No password configured". Like `ssh user@host`, Termimus uses your SSH
+  agent if one is running and otherwise asks for the password (or 2FA code)
+  when connecting, for terminals, SFTP, tunnels and jump hosts. Clearing the
+  password of a saved host now removes it. (part of #87)
 
 ### Fixed
 

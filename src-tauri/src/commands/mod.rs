@@ -372,6 +372,18 @@ pub fn host_list(state: State<AppState>) -> Result<Vec<Host>, String> {
     state.db.list_hosts().map_err(|e| e.to_string())
 }
 
+/// The credential an edited host keeps when the form gave no new one: the
+/// saved credential, unless the password was `cleared` or it is of another
+/// kind than the login method (a private key must never be sent as a password).
+fn kept_credential(db: &Database, existing: &Host, auth_method: &str, cleared: bool) -> Result<Option<String>, String> {
+    let Some(id) = &existing.credential_id else { return Ok(None) };
+    if auth_method == "agent" {
+        return Ok(Some(id.clone()));
+    }
+    let kind = db.get_credential(id).map_err(|e| e.to_string())?.map(|c| c.kind);
+    Ok((!cleared && kind.as_deref() == Some(auth_method)).then(|| id.clone()))
+}
+
 #[tauri::command]
 pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<String>) -> Result<Host, String> {
     let now = Utc::now().to_rfc3339();
@@ -381,6 +393,10 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
     // A Keychain item was picked from the dropdown — link directly to it,
     // no new anonymous credential needed.
     let mut credential_id = input.credential_id;
+    // An empty password (rather than none) means the field was cleared: the
+    // user wants to be asked when connecting.
+    let password_cleared =
+        input.auth_method == "password" && input.secret.as_deref().is_some_and(|s| s.trim().is_empty());
 
     if credential_id.is_none() {
         if let Some(secret) = input.secret {
@@ -437,7 +453,7 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
 
     if credential_id.is_none() {
         if let Some(h) = &existing {
-            credential_id = h.credential_id.clone();
+            credential_id = kept_credential(&state.db, h, &input.auth_method, password_cleared)?;
         }
     }
 
@@ -467,6 +483,16 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
     };
 
     state.db.save_host(&host).map_err(|e| e.to_string())?;
+
+    // A cleared one-off password belongs to this host only: remove it.
+    if password_cleared && host.credential_id.is_none() {
+        if let Some(old_id) = existing.and_then(|h| h.credential_id) {
+            let old = state.db.get_credential(&old_id).map_err(|e| e.to_string())?;
+            if old.is_some_and(|c| c.name.is_empty() && c.kind == "password") {
+                state.db.delete_credential(&old_id).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     Ok(host)
 }
 
@@ -518,17 +544,20 @@ pub fn folder_delete(state: State<AppState>, id: String) -> Result<(), String> {
 fn resolve_host_auth(state: &AppState, host: &Host) -> Result<SshAuth, String> {
     match host.auth_method.as_str() {
         "password" => {
-            let secret = if let Some(cred_id) = &host.credential_id {
-                let cred = state
-                    .db
-                    .get_credential(cred_id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Credential record not found".to_string())?;
-                let bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
-                String::from_utf8(bytes).map_err(|e| format!("Invalid utf-8 password: {e}"))?
-            } else {
-                return Err("No password configured for this host".to_string());
+            // No stored password (e.g. an imported host, or the field was
+            // left empty): log in like `ssh user@host`, with the SSH agent
+            // if one is running, otherwise by asking the user.
+            let Some(cred_id) = &host.credential_id else {
+                return Ok(SshAuth::Interactive);
             };
+            let cred = state
+                .db
+                .get_credential(cred_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Credential record not found".to_string())?;
+            let bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
+            let secret =
+                String::from_utf8(bytes).map_err(|e| format!("Invalid utf-8 password: {e}"))?;
             Ok(SshAuth::Password(secret))
         }
         "private_key" => {
@@ -2740,6 +2769,34 @@ mod sync_vault_tests {
         let (vct, vnonce) = VaultManager::encrypt_with_key(&new_key, VaultManager::verification_payload()).unwrap();
         db.rekey_vault(&new_salt, &vct, &vnonce, &updated).unwrap();
         new_key
+    }
+
+    #[test]
+    fn an_edited_host_only_keeps_a_credential_that_fits_its_login() {
+        let db = Database::open_in_memory().unwrap();
+        let key = setup_vault(&db, "pw");
+        add_credential(&db, &key, "saved-password");
+        let host = Host {
+            id: "h1".into(),
+            folder_id: None,
+            label: "h1".into(),
+            address: "10.0.0.1".into(),
+            port: 22,
+            username: "root".into(),
+            auth_method: "password".into(),
+            credential_id: Some("saved-password".into()),
+            tags: vec![],
+            last_connected_at: None,
+            os_icon: None,
+            jump_host_id: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let kept = |method: &str, cleared| kept_credential(&db, &host, method, cleared).unwrap();
+        assert_eq!(kept("password", false).as_deref(), Some("saved-password"));
+        assert_eq!(kept("password", true), None);
+        // Switching the login method must not reuse the other kind of secret.
+        assert_eq!(kept("private_key", false), None);
     }
 
     fn add_credential(db: &Database, key: &[u8; 32], id: &str) {

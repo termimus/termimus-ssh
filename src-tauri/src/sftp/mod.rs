@@ -89,7 +89,7 @@ impl SftpManager {
             .await
             .map_err(|e| format!("SFTP SSH connection failed: {e}"))?;
 
-        let target = format!("{username}@{address}");
+        let target = crate::ssh::auth_target(&username, &address, port);
         crate::ssh::authenticate(&mut handle, Some(&app), &target, &username, &auth).await?;
 
         let channel = handle

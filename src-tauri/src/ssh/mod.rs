@@ -281,9 +281,10 @@ pub enum SshAuth {
     /// 1Password, or the system OpenSSH agent). No key material is read or
     /// stored by Termimus; the agent only signs the login challenge.
     Agent,
-    /// No stored credential (Quick Connect to an unsaved host): try the
-    /// local SSH agent if one is running, then ask the user for a password
-    /// or keyboard-interactive answers, like `ssh user@host` does.
+    /// No stored credential (Quick Connect to an unsaved host, or a saved
+    /// password host without a password): try the local SSH agent if one is
+    /// running, then ask the user for a password or keyboard-interactive
+    /// answers, like `ssh user@host` does.
     Interactive,
 }
 
@@ -562,6 +563,18 @@ pub struct AuthPromptPayload {
     pub name: String,
     pub instructions: String,
     pub prompts: Vec<AuthPromptField>,
+}
+
+/// How a prompt names the server asking: `user@host`, with the port when it is
+/// not 22 (servers behind one NAT address differ only by port).
+pub fn auth_target(username: &str, address: &str, port: u16) -> String {
+    if port == 22 {
+        format!("{username}@{address}")
+    } else if address.contains(':') {
+        format!("{username}@[{address}]:{port}")
+    } else {
+        format!("{username}@{address}:{port}")
+    }
 }
 
 /// Delivers the user's answers (`None` = cancelled) to a pending prompt.
@@ -985,7 +998,7 @@ impl SessionManager {
 
             emit_progress(1, "authenticating", &format!("Authenticating to Jump Host as {}...", jump.username), false);
 
-            let jump_target = format!("{}@{}", jump.username, jump.address);
+            let jump_target = auth_target(&jump.username, &jump.address, jump.port);
             if let Err(e) = authenticate(&mut j_handle, Some(&app), &jump_target, &jump.username, &jump.auth).await {
                 let msg = format!("Jump Host: {e}");
                 emit_progress(1, "error", &msg, true);
@@ -1057,7 +1070,7 @@ impl SessionManager {
 
         emit_progress(3, "authenticating", &format!("Authenticating as {username}..."), false);
 
-        let target = format!("{username}@{address}");
+        let target = auth_target(&username, &address, port);
         if let Err(msg) = authenticate(&mut handle, Some(&app), &target, &username, &auth).await {
             emit_progress(3, "error", &msg, true);
             return Err(msg);
@@ -1554,6 +1567,13 @@ mod tests {
         assert!(msg(Some("Enter OTP:")).starts_with("Two-factor"));
         assert_eq!(msg(Some("Favourite colour? ")), "Server rejected the answer to \"Favourite colour?\"");
         assert_eq!(msg(None), "Keyboard-interactive authentication rejected by server");
+    }
+
+    #[test]
+    fn auth_target_names_non_default_ports() {
+        assert_eq!(super::auth_target("root", "10.0.0.1", 22), "root@10.0.0.1");
+        assert_eq!(super::auth_target("root", "10.0.0.1", 2201), "root@10.0.0.1:2201");
+        assert_eq!(super::auth_target("root", "fe80::1", 2201), "root@[fe80::1]:2201");
     }
 
     #[test]
