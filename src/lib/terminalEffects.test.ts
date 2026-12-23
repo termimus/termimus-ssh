@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { WARP_MS, isWarpJump, warpQuad, shineBand, SHINE_SLANT, type Rect } from "./terminalEffects";
+import { WARP_MS, isWarpJump, warpQuad, shineBand, SHINE_SLANT, type Rect, selectionRects } from "./terminalEffects";
 
 const cell = (col: number, row: number): Rect => ({ x: col * 10, y: row * 20, w: 10, h: 20 });
 
@@ -41,4 +41,17 @@ test("the light starts and ends outside the selection", () => {
     expect(start.center + start.reach).toBeCloseTo(0);
     expect(end.center - end.reach).toBeCloseTo(w + h * SHINE_SLANT);
   }
+});
+
+test("a selection covers full middle rows and only its visible part", () => {
+  const range = { start: { x: 5, y: 10 }, end: { x: 3, y: 12 } };
+  expect(selectionRects(range, 10, 80, 24)).toEqual([
+    { x: 5, y: 0, w: 75, h: 1 },
+    { x: 0, y: 1, w: 80, h: 1 },
+    { x: 0, y: 2, w: 3, h: 1 },
+  ]);
+  expect(selectionRects(range, 11, 80, 1)).toEqual([{ x: 0, y: 0, w: 80, h: 1 }]);
+  expect(selectionRects(range, 20, 80, 24)).toEqual([]);
+  // Ends before the first column of its last row.
+  expect(selectionRects({ start: { x: 5, y: 10 }, end: { x: 0, y: 11 } }, 10, 80, 24)).toHaveLength(1);
 });

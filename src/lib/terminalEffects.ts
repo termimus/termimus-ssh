@@ -1,4 +1,4 @@
-import type { IDisposable, Terminal } from "@xterm/xterm";
+import type { IBufferRange, IDisposable, Terminal } from "@xterm/xterm";
 
 /** Optional terminal animations, both off by default. */
 export interface TerminalEffectSettings {
@@ -83,11 +83,28 @@ export function shineBand(width: number, height: number, progress: number) {
   return { center: travel * easeInOut(progress) - reach, reach };
 }
 
+/** Rectangles, in cells, of the visible part of a selection: one per row. */
+export function selectionRects(
+  range: IBufferRange,
+  viewportY: number,
+  cols: number,
+  rows: number
+): Rect[] {
+  const rects: Rect[] = [];
+  const last = Math.min(range.end.y - viewportY, rows - 1);
+  for (let y = Math.max(range.start.y - viewportY, 0); y <= last; y++) {
+    const x = y + viewportY === range.start.y ? range.start.x : 0;
+    const end = y + viewportY === range.end.y ? range.end.x : cols;
+    if (end > x) rects.push({ x, y, w: end - x, h: 1 });
+  }
+  return rects;
+}
+
 const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Draws the animations on a transparent canvas over xterm's DOM renderer. It
- * only reads the terminal, so the buffer and copied text are unaffected, and
+ * Draws the animations on a transparent canvas over the terminal, whichever
+ * renderer xterm uses. It only reads the terminal, so the buffer and copied text are unaffected, and
  * it does no work between animations.
  */
 export class TerminalEffects implements IDisposable {
@@ -98,6 +115,9 @@ export class TerminalEffects implements IDisposable {
 
   private cursor: Rect | null = null;
   private viewportY = 0;
+  /** What programs asked for; xterm does not expose either. */
+  private cursorHidden = false;
+  private cursorStyle: Terminal["options"]["cursorStyle"];
   private warp: { from: Rect; to: Rect; start: number } | null = null;
 
   private shineStart: number | null = null;
@@ -130,6 +150,20 @@ export class TerminalEffects implements IDisposable {
         this.cursor = null;
         this.stop();
       }),
+      // Returning false leaves the sequences to xterm.
+      ...(["h", "l"] as const).map((final) =>
+        term.parser.registerCsiHandler({ prefix: "?", final }, (params) => {
+          if (params.includes(25)) this.cursorHidden = final === "l";
+          return false;
+        })
+      ),
+      term.parser.registerCsiHandler({ intermediates: " ", final: "q" }, ([style]) => {
+        const styles = [undefined, "block", "underline", "bar"] as const;
+        this.cursorStyle = styles[Math.ceil(Number(style ?? 1) / 2)];
+        return false;
+      }),
+      term.parser.registerCsiHandler({ intermediates: "!", final: "p" }, () => this.resetCursor()),
+      term.parser.registerEscHandler({ final: "c" }, () => this.resetCursor()),
     ];
   }
 
@@ -146,6 +180,12 @@ export class TerminalEffects implements IDisposable {
     this.schedule();
   }
 
+  private resetCursor() {
+    this.cursorHidden = false;
+    this.cursorStyle = undefined;
+    return false;
+  }
+
   private cellSize() {
     const { width, height } = this.screen.getBoundingClientRect();
     return { w: width / this.term.cols, h: height / this.term.rows };
@@ -158,12 +198,9 @@ export class TerminalEffects implements IDisposable {
     }
     const buffer = this.term.buffer.active;
     const row = buffer.baseY + buffer.cursorY - buffer.viewportY;
-    // Absent while a program hides the cursor. The last position is kept, so
-    // a program that hides it to redraw still gets one jump.
-    const element = this.screen
-      .querySelector(".xterm-rows")
-      ?.children[row]?.querySelector(".xterm-cursor");
-    if (!element) return;
+    // While a program hides the cursor the last position is kept, so a program
+    // that hides it to redraw still gets one jump.
+    if (this.cursorHidden || row >= this.term.rows) return;
 
     const cell = this.cellSize();
     if (!cell.w || !cell.h) return;
@@ -173,9 +210,10 @@ export class TerminalEffects implements IDisposable {
       w: cell.w,
       h: cell.h,
     };
-    if (element.classList.contains("xterm-cursor-bar")) {
+    const style = this.cursorStyle ?? this.term.options.cursorStyle;
+    if (style === "bar") {
       to.w = this.term.options.cursorWidth ?? 1;
-    } else if (element.classList.contains("xterm-cursor-underline")) {
+    } else if (style === "underline") {
       to.y += cell.h - 1;
       to.h = 1;
     }
@@ -186,7 +224,7 @@ export class TerminalEffects implements IDisposable {
     this.viewportY = buffer.viewportY;
     if (!from || (from.x === to.x && from.y === to.y)) return;
 
-    const focused = !element.classList.contains("xterm-cursor-outline");
+    const focused = this.term.element?.classList.contains("focus");
     const jump = focused && !scrolled && isWarpJump(from, to, cell.h) && !reducedMotion();
     this.warp = jump ? { from, to, start: performance.now() } : null;
     if (jump) this.schedule();
@@ -248,11 +286,16 @@ export class TerminalEffects implements IDisposable {
   };
 
   private drawShine(ctx: CanvasRenderingContext2D, progress: number) {
-    // The rectangles xterm painted for the visible part of the selection.
-    const rects = Array.from(
-      this.screen.querySelectorAll<HTMLElement>(".xterm-selection > div"),
-      (div) => ({ x: div.offsetLeft, y: div.offsetTop, w: div.offsetWidth, h: div.offsetHeight })
-    );
+    const range = this.term.getSelectionPosition();
+    if (!range) return;
+    const { viewportY } = this.term.buffer.active;
+    const cell = this.cellSize();
+    const rects = selectionRects(range, viewportY, this.term.cols, this.term.rows).map((r) => ({
+      x: r.x * cell.w,
+      y: r.y * cell.h,
+      w: r.w * cell.w,
+      h: r.h * cell.h,
+    }));
     if (rects.length === 0) return;
     const left = Math.min(...rects.map((r) => r.x));
     const top = Math.min(...rects.map((r) => r.y));
