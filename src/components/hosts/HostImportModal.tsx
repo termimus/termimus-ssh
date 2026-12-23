@@ -26,7 +26,6 @@ interface HostImportModalProps {
 
 type Step = "source" | "preview" | "done";
 
-
 const STATUS_STYLE: Record<HostImportRow["status"], string> = {
   new: "text-[var(--primary)] bg-[var(--primary)]/10 border-[var(--primary)]/30",
   update: "text-[var(--warning)] bg-[var(--warning)]/10 border-[var(--warning)]/30",
@@ -80,6 +79,7 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
     setOptions((o) => ({
       ...o,
       format: null,
+      default_auth: "password",
       target_folder_id: defaultFolderId && tree.byId.has(defaultFolderId) ? defaultFolderId : null,
     }));
     // `tree` is read once on open; a sync must not reset the user's choice.
@@ -146,6 +146,17 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
 
   if (!isOpen) return null;
 
+  // New text is detected again: a format picked for the previous text (such as
+  // ~/.ssh/config, which also defaults to the agent) must not stick to it.
+  function loadText(value: string) {
+    setText(value);
+    setOptions((o) => ({
+      ...o,
+      format: null,
+      default_auth: o.format === "sshconfig" ? "password" : o.default_auth,
+    }));
+  }
+
   async function handlePickFile() {
     setError(null);
     try {
@@ -156,7 +167,7 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
         filters: [{ name: t("hosts.import.fileFilter"), extensions: ["csv", "txt", "tsv", "list"] }],
       });
       if (!selected || typeof selected !== "string") return;
-      setText(await api.readLocalFile(selected));
+      loadText(await api.readLocalFile(selected));
       setFileName(selected.split(/[\\/]/).pop() ?? selected);
     } catch (e) {
       setError(t("hosts.import.readFailed", { error: String(e) }));
@@ -292,7 +303,7 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
             <textarea
               value={text}
               onChange={(e) => {
-                setText(e.target.value);
+                loadText(e.target.value);
                 setFileName(null);
               }}
               rows={10}
@@ -459,8 +470,9 @@ export function HostImportModal({ isOpen, onClose, defaultFolderId }: HostImport
                   </tr>
                 </thead>
                 <tbody>
-                  {preview?.rows.map((r) => (
-                    <tr key={r.line} className="border-t border-[var(--border)] align-top">
+                  {/* Not keyed by line: the aliases of one ssh_config Host line share it. */}
+                  {preview?.rows.map((r, i) => (
+                    <tr key={i} className="border-t border-[var(--border)] align-top">
                       <td className="px-2 py-1.5 font-mono text-[var(--text-muted)]">{r.line}</td>
                       <td className="px-2 py-1.5">
                         <span className={`rounded-full border px-1.5 py-px text-[10px] font-medium ${STATUS_STYLE[r.status]}`}>

@@ -31,20 +31,24 @@ fn split_line(line: &str) -> Option<(String, String)> {
     Some((keyword, rest.to_string()))
 }
 
-/// Splits a value into words, honouring double quotes.
+/// Splits a value into words, honouring quotes. Like OpenSSH, a word that
+/// starts with an unquoted `#` begins a comment.
 fn words(value: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
-    let mut quoted = false;
+    let mut quote: Option<char> = None;
     for c in value.chars() {
-        match c {
-            '"' => quoted = !quoted,
-            c if c.is_whitespace() && !quoted => {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => cur.push(c),
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '#') if cur.is_empty() => break,
+            (None, c) if c.is_whitespace() => {
                 if !cur.is_empty() {
                     out.push(std::mem::take(&mut cur));
                 }
             }
-            _ => cur.push(c),
+            (None, c) => cur.push(c),
         }
     }
     if !cur.is_empty() {
@@ -311,6 +315,16 @@ Host *
         assert_eq!(rows[0].username, None);
         assert_eq!(rows[1].username.as_deref(), Some("bee"));
         assert_eq!(warnings.len(), 2);
+    }
+
+    #[test]
+    fn trailing_comments_and_single_quotes() {
+        let text = "Host web # production 'web\n  HostName 10.0.0.1 # old: 10.0.0.9\n  User 'my user'\nHost a#b\n";
+        let rows = parse_ssh_config(text, &mut Vec::new());
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_deref().unwrap()).collect();
+        assert_eq!(labels, vec!["web", "a#b"]);
+        assert_eq!(rows[0].address, "10.0.0.1");
+        assert_eq!(rows[0].username.as_deref(), Some("my user"));
     }
 
     #[test]

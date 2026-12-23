@@ -286,3 +286,104 @@ fn rejects_oversized_input_and_missing_address_column() {
     opts.target_folder_id = Some("gone".into());
     assert!(plan_import("10.0.0.1", &opts, &existing, NOW).is_err());
 }
+
+#[test]
+fn updating_with_the_same_auth_keeps_the_saved_credential() {
+    let mut web = host("h1", "Web", "10.0.0.1");
+    web.credential_id = Some("pw".into());
+    let mut db = host("h2", "Db", "10.0.0.2");
+    db.auth_method = "private_key".into();
+    db.credential_id = Some("key".into());
+    let mut app = host("h3", "App", "10.0.0.3");
+    app.credential_id = Some("pw2".into());
+    let mut opts = options();
+    opts.duplicates = DuplicatePolicy::Update;
+    let text = "address,auth\n10.0.0.1,password\n10.0.0.2,private_key\n10.0.0.3,agent\n";
+    let (preview, plan) = plan(text, &opts, &[web, db, app], &[], &[]);
+    assert_eq!(statuses(&preview), vec![RowStatus::Update; 3]);
+    let creds: Vec<_> = plan.hosts.iter().map(|h| (h.auth_method.as_str(), h.credential_id.as_deref())).collect();
+    assert_eq!(creds, vec![("password", Some("pw")), ("private_key", Some("key")), ("agent", None)]);
+}
+
+#[test]
+fn updating_without_auth_ignores_the_default_login() {
+    let mut db = host("h2", "Db", "10.0.0.2");
+    db.auth_method = "agent".into();
+    let mut opts = options();
+    opts.duplicates = DuplicatePolicy::Update;
+    opts.default_auth = "private_key".into();
+    let (preview, plan) = plan("label,address\nDb 2,10.0.0.2\n", &opts, &[db], &[], &[]);
+    assert_eq!(statuses(&preview), vec![RowStatus::Update]);
+    // The preview shows the login the host will have, not the default.
+    assert_eq!(preview.rows[0].auth_method, "agent");
+    assert_eq!(plan.hosts[0].auth_method, "agent");
+}
+
+#[test]
+fn addresses_holding_a_port_or_several_columns_are_errors() {
+    let (p, _) = plan("label,address\nweb,10.0.0.1:2222\nv6,[2001:db8::1]:22\nok,2001:db8::1\nzone,fe80::1%eth0\n", &options(), &[], &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::Error, RowStatus::Error, RowStatus::New, RowStatus::New]);
+    // A CSV without a header is read as a list; its lines are not addresses.
+    let (p, _) = plan("web,10.0.0.1,root\n", &options(), &[], &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::Error]);
+}
+
+#[test]
+fn tab_separated_files_are_read_as_columns() {
+    let (p, plan) = plan("label\taddress\tport\nweb 1\t10.0.0.1\t2222\n\t10.0.0.2\t\n", &options(), &[], &[], &[]);
+    assert_eq!(p.format, ImportFormat::Csv);
+    let hosts: Vec<_> = plan.hosts.iter().map(|h| (h.label.as_str(), h.address.as_str(), h.port)).collect();
+    assert_eq!(hosts, vec![("web 1", "10.0.0.1", 2222), ("10.0.0.2", "10.0.0.2", 22)]);
+}
+
+#[test]
+fn a_repeated_column_does_not_overwrite_the_first() {
+    let (p, plan) = plan("host,ip,user\nweb.example,,ops\n", &options(), &[], &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::New]);
+    assert_eq!(plan.hosts[0].address, "web.example");
+    assert!(p.warnings.iter().any(|w| w.contains("ip")), "{:?}", p.warnings);
+}
+
+#[test]
+fn groups_whose_parent_is_missing_count_as_top_level() {
+    // The host list shows such a group at the top level.
+    let folders = [folder("f1", "Prod", Some("gone"))];
+    let (p, plan) = plan("address,group\n10.0.0.1,Prod\n", &options(), &[], &folders, &[]);
+    assert_eq!(p.new_folders, 0);
+    assert_eq!(plan.hosts[0].folder_id.as_deref(), Some("f1"));
+}
+
+#[test]
+fn a_skipped_row_is_not_an_error_because_of_its_jump_host() {
+    let saved = [host("h1", "App", "10.0.0.1")];
+    let text = "label,address,jump\nApp,10.0.0.1,removed\nDb,10.0.0.2,App\n";
+    let (p, plan) = plan(text, &options(), &saved, &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::Skip, RowStatus::New]);
+    assert_eq!(plan.hosts[0].jump_host_id.as_deref(), Some("h1"));
+}
+
+#[test]
+fn a_jump_host_that_is_the_same_host_under_another_name_is_an_error() {
+    let (p, _) = plan("label,address,jump\na,10.0.0.1,b\nb,10.0.0.1,\n", &options(), &[], &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::Error, RowStatus::Skip]);
+
+    let saved = [host("h1", "Bastion", "10.0.0.1")];
+    let mut opts = options();
+    opts.duplicates = DuplicatePolicy::Update;
+    let (p, _) = plan("label,address,jump\nweb,10.0.0.1,Bastion\n", &opts, &saved, &[], &[]);
+    assert_eq!(statuses(&p), vec![RowStatus::Error]);
+}
+
+#[test]
+fn large_imports_with_jump_hosts_resolve() {
+    let mut text = String::from("label,address,jump\ngate,10.0.0.1,\n");
+    for i in 0..4998 {
+        text.push_str(&format!("h{i},h{i}.example,gate\n"));
+    }
+    let (_, p) = plan(&text, &options(), &[], &[], &[]);
+    assert_eq!(p.hosts.len(), 4999);
+    // The jump host is already saved.
+    let (_, p) = plan(&text, &options(), &[host("g", "gate", "10.0.0.1")], &[], &[]);
+    assert_eq!(p.hosts.len(), 4998);
+    assert!(p.hosts.iter().all(|h| h.jump_host_id.as_deref() == Some("g")));
+}

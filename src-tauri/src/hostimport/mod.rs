@@ -239,10 +239,10 @@ fn split_csv(text: &str, delim: char) -> Result<Vec<(usize, Vec<String>)>, Strin
     Ok(records)
 }
 
-/// `,` or `;`, whichever splits the header line into more columns.
+/// `,`, `;` or a tab, whichever splits the header line into more columns.
 fn detect_delimiter(header_line: &str) -> char {
     let count = |d: char| header_line.matches(d).count();
-    if count(';') > count(',') { ';' } else { ',' }
+    [';', '\t'].into_iter().fold(',', |best, d| if count(d) > count(best) { d } else { best })
 }
 
 fn first_content_line(text: &str) -> Option<&str> {
@@ -286,6 +286,16 @@ fn parse_csv(text: &str, warnings: &mut Vec<String>) -> Result<Vec<RawRow>, Stri
     let mut secret_columns = Vec::new();
     for h in &header {
         let col = column_for(h);
+        // Two headers for the same thing (e.g. `host` and `ip`): the first one
+        // is used, rather than letting the last one overwrite it.
+        if col.is_some() && columns.contains(&col) {
+            warnings.push(format!(
+                "Column {} is ignored: another column already gives the same value",
+                h.trim()
+            ));
+            columns.push(None);
+            continue;
+        }
         if col.is_none() && !h.trim().is_empty() {
             if is_secret_header(h) {
                 secret_columns.push(h.trim().to_string());
@@ -385,6 +395,17 @@ fn normalize_auth(value: &str) -> Option<&'static str> {
     }
 }
 
+/// A hostname, an IPv4 address or an IPv6 address (with an optional `%zone`).
+/// Mostly catches cells holding more than an address, such as `host:port` in
+/// a CSV column or a whole comma-separated line read as a list.
+fn is_valid_address(address: &str) -> bool {
+    if address.contains(':') {
+        let ip = address.split('%').next().unwrap_or(address);
+        return ip.parse::<std::net::Ipv6Addr>().is_ok();
+    }
+    !address.contains(|c: char| c.is_whitespace() || "@/,;\"[]".contains(c))
+}
+
 fn dup_key(address: &str, port: u16, username: &str) -> (String, u16, String) {
     (address.to_ascii_lowercase(), port, username.to_string())
 }
@@ -403,7 +424,15 @@ impl FolderResolver<'_> {
         let matches = |f: &Folder| {
             f.parent_id.as_deref() == parent && f.name.to_lowercase() == name.to_lowercase()
         };
-        if let Some(f) = self.existing.iter().find(|f| matches(f)) {
+        // A group whose parent no longer exists is shown at the top level, so
+        // it counts as a top-level group here too.
+        let orphaned = |f: &Folder| {
+            f.parent_id.as_ref().is_some_and(|p| !self.existing.iter().any(|e| &e.id == p))
+        };
+        if let Some(f) = self.existing.iter().find(|f| {
+            matches(f)
+                || (parent.is_none() && f.name.to_lowercase() == name.to_lowercase() && orphaned(f))
+        }) {
             return f.id.clone();
         }
         if let Some(f) = self.planned.iter().find(|f| matches(f)) {
@@ -502,7 +531,7 @@ pub fn plan_import(
         let address = raw.address.trim().trim_start_matches('[').trim_end_matches(']').to_string();
         if address.is_empty() {
             errors.push("Address is missing".to_string());
-        } else if address.chars().any(|c| c.is_whitespace() || c == '@' || c == '/') {
+        } else if !is_valid_address(&address) {
             errors.push(format!("\"{address}\" is not a valid address"));
         }
 
@@ -521,6 +550,10 @@ pub fn plan_import(
         if username.is_empty() {
             errors.push("Username is missing (set a default username)".to_string());
         }
+
+        let key = dup_key(&address, port, &username);
+        let existing_host = existing_by_key.get(&key).copied();
+        let updates = existing_host.filter(|_| options.duplicates == DuplicatePolicy::Update);
 
         let mut credential_id = None;
         let mut auth = match raw.auth.as_deref() {
@@ -557,15 +590,16 @@ pub fn plan_import(
                 Err(e) => errors.push(e),
             }
         }
-        let auth_method = auth.unwrap_or(default_auth);
-        if auth_method == "private_key" && credential_id.is_none() && raw.key.is_none() {
+        // An update keeps the saved login unless the row states another one.
+        let auth_method = auth
+            .or(updates.map(|h| h.auth_method.as_str()))
+            .unwrap_or(default_auth);
+        let keeps_login = updates.is_some_and(|h| h.auth_method == auth_method);
+        if auth_method == "private_key" && raw.key.is_none() && !keeps_login {
             errors.push("Key login needs a Keychain item in the key column".to_string());
         }
 
         let label = raw.label.clone().unwrap_or_else(|| address.clone());
-        let key = dup_key(&address, port, &username);
-        let existing_host = existing_by_key.get(&key).copied();
-
         let mut status = if errors.is_empty() { RowStatus::New } else { RowStatus::Error };
         if status != RowStatus::Error {
             if let Some(first_line) = seen_in_file.get(&key) {
@@ -630,7 +664,7 @@ pub fn plan_import(
                 if !raw.tags.is_empty() {
                     updated.tags = raw.tags.clone();
                 }
-                if raw.auth.is_some() || raw.key.is_some() {
+                if raw.key.is_some() || !keeps_login {
                     updated.auth_method = auth_method.to_string();
                     updated.credential_id = credential_id;
                 }
@@ -689,19 +723,30 @@ pub fn plan_import(
 /// file, matched by label (case-insensitive). A row whose jump host has
 /// errors gets an error too, repeated until nothing changes.
 fn resolve_jumps(rows: &mut [Checked], saved: &[Host]) {
-    let label_matches = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+    // Indexed by lowercase label and by address: files may have thousands of
+    // rows.
+    let mut rows_by_label: HashMap<String, Vec<usize>> = HashMap::new();
+    let mut rows_by_key: HashMap<_, Vec<usize>> = HashMap::new();
+    for (i, row) in rows.iter().enumerate() {
+        let r = &row.preview;
+        rows_by_label.entry(r.label.to_lowercase()).or_default().push(i);
+        rows_by_key.entry(dup_key(&r.address, r.port, &r.username)).or_default().push(i);
+    }
+    let mut saved_by_label: HashMap<String, Vec<&Host>> = HashMap::new();
+    let mut saved_by_key: HashMap<_, Vec<&Host>> = HashMap::new();
+    for h in saved {
+        saved_by_label.entry(h.label.to_lowercase()).or_default().push(h);
+        saved_by_key.entry(dup_key(&h.address, h.port, &h.username)).or_default().push(h);
+    }
     loop {
         let mut changed = false;
         for i in 0..rows.len() {
-            if rows[i].preview.status == RowStatus::Error {
-                continue;
-            }
+            // Rows with errors, and skipped rows, write nothing.
+            let Some(own_id) = rows[i].host.as_ref().map(|h| h.id.clone()) else { continue };
             let Some(jump) = rows[i].jump.clone() else { continue };
 
-            let in_file: Vec<usize> = (0..rows.len())
-                .filter(|&j| label_matches(&rows[j].preview.label, &jump))
-                .collect();
-            let target: Result<Option<String>, String> = match in_file.as_slice() {
+            let in_file = rows_by_label.get(&jump.to_lowercase()).map_or(&[][..], Vec::as_slice);
+            let target: Result<Option<String>, String> = match in_file {
                 [j] if *j == i => Err("A host cannot be its own jump host".to_string()),
                 [j] => match (&rows[*j].preview.status, &rows[*j].host) {
                     (RowStatus::Error, _) => Err(format!(
@@ -713,11 +758,11 @@ fn resolve_jumps(rows: &mut [Checked], saved: &[Host]) {
                     // earlier row of the file or else a saved host.
                     (_, None) => {
                         let r = &rows[*j].preview;
-                        let k = dup_key(&r.address, r.port, &r.username);
-                        Ok(rows
-                            .iter()
-                            .filter_map(|c| c.host.as_ref())
-                            .find(|h| dup_key(&h.address, h.port, &h.username) == k)
+                        Ok(rows_by_key
+                            .get(&dup_key(&r.address, r.port, &r.username))
+                            .into_iter()
+                            .flatten()
+                            .find_map(|&k| rows[k].host.as_ref())
                             .map(|h| h.id.clone()))
                     }
                 },
@@ -728,17 +773,13 @@ fn resolve_jumps(rows: &mut [Checked], saved: &[Host]) {
                 Ok(Some(id)) => Ok(id),
                 Ok(None) => {
                     let row = in_file.first().map(|&j| &rows[j].preview);
-                    let candidates: Vec<&Host> = saved
-                        .iter()
-                        .filter(|h| match row {
-                            // Skipped row: the saved host with its address.
-                            Some(r) => {
-                                dup_key(&h.address, h.port, &h.username)
-                                    == dup_key(&r.address, r.port, &r.username)
-                            }
-                            None => label_matches(&h.label, &jump),
-                        })
-                        .collect();
+                    let candidates: Vec<&Host> = match row {
+                        // Skipped row: the saved host with its address.
+                        Some(r) => saved_by_key.get(&dup_key(&r.address, r.port, &r.username)),
+                        None => saved_by_label.get(&jump.to_lowercase()),
+                    }
+                    .cloned()
+                    .unwrap_or_default();
                     match candidates.as_slice() {
                         [h] => Ok(h.id.clone()),
                         [] => Err(format!("Jump host \"{jump}\" not found")),
@@ -747,6 +788,11 @@ fn resolve_jumps(rows: &mut [Checked], saved: &[Host]) {
                 }
                 Err(e) => Err(e),
             };
+
+            // The same host can also be reached through another label.
+            let target = target.and_then(|id| {
+                if id == own_id { Err("A host cannot be its own jump host".to_string()) } else { Ok(id) }
+            });
 
             match target {
                 Ok(id) => {
