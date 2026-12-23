@@ -53,6 +53,11 @@ export function createExtendedKeyState(): ExtendedKeyState {
   };
 }
 
+/** Back to "nothing negotiated": full terminal reset, or a new connection. */
+export function resetExtendedKeyState(state: ExtendedKeyState): void {
+  Object.assign(state, createExtendedKeyState());
+}
+
 function activeStack(state: ExtendedKeyState): number[] {
   return state.alternate ? state.alt : state.main;
 }
@@ -193,10 +198,13 @@ interface ParserLike {
     id: CsiHandlerLike,
     callback: CsiCallback
   ) => { dispose: () => void };
+  registerEscHandler: (
+    id: CsiHandlerLike,
+    callback: () => boolean | Promise<boolean>
+  ) => { dispose: () => void };
 }
 
 export interface TerminalParserHost {
-  input: (data: string, wasUserInput?: boolean) => void;
   parser: ParserLike;
 }
 
@@ -206,11 +214,14 @@ function numericParams(params: (number | number[])[]): number[] {
 
 /**
  * Installs the parser hooks that track extended-keyboard negotiation on a
- * terminal. Returns disposables for cleanup.
+ * terminal. `reply` must write to this terminal's own session only: query
+ * answers are not keystrokes and must not be broadcast to other panes.
+ * Returns disposables for cleanup.
  */
 export function registerExtendedKeyHandlers(
   term: TerminalParserHost,
-  state: ExtendedKeyState
+  state: ExtendedKeyState,
+  reply: (data: string) => void
 ): Array<{ dispose: () => void }> {
   const disposables: Array<{ dispose: () => void }> = [];
 
@@ -234,8 +245,8 @@ export function registerExtendedKeyHandlers(
   // Kitty capability query: CSI ? u — answer with the active flags.
   disposables.push(
     term.parser.registerCsiHandler({ prefix: "?", final: "u" }, () => {
-      const reply = applyCsiSequence(state, { kind: "query-kitty" });
-      if (reply) term.input(reply, false);
+      const response = applyCsiSequence(state, { kind: "query-kitty" });
+      if (response) reply(response);
       return true;
     })
   );
@@ -269,6 +280,15 @@ export function registerExtendedKeyHandlers(
   );
   disposables.push(
     term.parser.registerCsiHandler({ prefix: "?", final: "l" }, trackNormalBuffer)
+  );
+
+  // Full reset (RIS, what `reset` sends): recovers from an app that crashed
+  // without popping its flags. Returning false lets xterm reset itself too.
+  disposables.push(
+    term.parser.registerEscHandler({ final: "c" }, () => {
+      resetExtendedKeyState(state);
+      return false;
+    })
   );
 
   return disposables;

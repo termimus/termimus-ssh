@@ -56,6 +56,7 @@ import {
   createExtendedKeyState,
   encodeExtendedKey,
   registerExtendedKeyHandlers,
+  resetExtendedKeyState,
   type ExtendedKeyState,
 } from "../../lib/extendedKeys";
 
@@ -86,6 +87,8 @@ interface TerminalSessionEntry {
   titleDisposable: { dispose: () => void };
   /** OSC 52 clipboard-write handling (see decodeOsc52). */
   osc52Disposable: { dispose: () => void };
+  /** Copy toast of the currently mounted view (re-bound on every mount). */
+  notifyCopy: (msg: string) => void;
   /** Parser handlers that track extended-keyboard negotiation. */
   extendedKeyDisposables: Array<{ dispose: () => void }>;
   /** Negotiated kitty/modifyOtherKeys state for this terminal. */
@@ -874,6 +877,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
   const startConnection = useCallback(
     (cols: number, rows: number) => {
+      // A new shell has negotiated nothing yet (Reconnect reuses the terminal).
+      const pooled = terminalPool.get(sessionId);
+      if (pooled) resetExtendedKeyState(pooled.extendedKeyState);
+
       if (isLocal) {
         setIsConnected(true);
         setConnected(sessionId, true);
@@ -966,6 +973,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         entry.extendedKeyState
       );
       bindSelectToCopy(entry.term, showCopyToast);
+      entry.notifyCopy = showCopyToast;
 
       if (entry.element.parentElement !== containerRef.current) {
         containerRef.current.appendChild(entry.element);
@@ -1025,7 +1033,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         void copyText(text)
           .then(() => {
             const count = text.length;
-            showCopyToast(
+            terminalPool.get(sessionId)?.notifyCopy(
               count > 1
                 ? `Copied to clipboard (${count} chars)`
                 : "Copied to clipboard"
@@ -1040,7 +1048,12 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       const extendedKeyState = createExtendedKeyState();
       const extendedKeyDisposables = registerExtendedKeyHandlers(
         term,
-        extendedKeyState
+        extendedKeyState,
+        (data) => {
+          writeToSession(sessionId, data).catch((e) =>
+            console.error("terminal write failed:", e)
+          );
+        }
       );
 
       // Ensure xterm recalculates metrics once custom webfonts finish loading
@@ -1190,6 +1203,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         dataDisposable,
         titleDisposable,
         osc52Disposable,
+        notifyCopy: showCopyToast,
         extendedKeyDisposables,
         extendedKeyState,
         lastSize: { cols: initialCols, rows: initialRows },

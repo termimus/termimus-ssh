@@ -64,11 +64,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one is running and otherwise asks for the password. (#99, closes #94)
 - **Copying from terminal apps over SSH** — full-screen apps such as OpenCode,
   vim and tmux can now put text on your clipboard from the remote session, so
-  choosing Copy inside the app actually reaches your computer. (#104)
+  choosing Copy inside the app actually reaches your computer. (#106, closes #104)
 - **Shift+Enter in terminal apps over SSH** — pressing Shift+Enter (and
   Ctrl+Enter or Alt+Enter) inside apps like OpenCode now inserts a new line
   instead of submitting the prompt, the same way it does in dedicated
-  terminals. (#105)
+  terminals. (#106, closes #105)
 
 ### Security
 
