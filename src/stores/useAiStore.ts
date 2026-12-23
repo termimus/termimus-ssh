@@ -145,7 +145,7 @@ interface AiState {
   deleteProvider: (id: string) => Promise<void>;
   setActiveProvider: (id: string) => Promise<void>;
   testProvider: (id?: string, tempInput?: AiProviderInput) => Promise<string>;
-  fetchOllamaModels: (baseUrl: string) => Promise<string[]>;
+  fetchModels: (id: string | undefined, input: AiProviderInput) => Promise<string[]>;
 
   toggleSidebar: (sessionId?: string) => void;
   openSidebar: (sessionId?: string) => void;
@@ -423,8 +423,8 @@ export const useAiStore = create<AiState>((set, get) => {
       return api.testAiProvider(id, tempInput);
     },
 
-    fetchOllamaModels: async (baseUrl: string) => {
-      return api.listOllamaModels(baseUrl);
+    fetchModels: async (id, input) => {
+      return api.listAiModels(id, input);
     },
 
     // The Copilot lives in the "ai" tab of the shared right panel.

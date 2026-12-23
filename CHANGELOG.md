@@ -44,6 +44,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (#70, part of #64)
 - **Terminal font weight** — choose Light, Regular or Medium for terminal text
   in Settings → Terminal & Theme, for example when text looks too thick. (#113)
+- **Model list for AI providers** — the Model Identifier field now has a list
+  of the models your provider offers, for OpenAI-compatible services, Anthropic
+  and Ollama. Type to filter it, or enter any other model name. (#112)
+
+- **Ghostty theme** — a new terminal color theme with the default colors of the
+  Ghostty terminal, in Settings → Terminal & Theme. (#111)
+
+- **Installed fonts in the terminal** — Settings → Terminal & Theme → Font
+  Family now also lists the monospaced fonts installed on your computer, such
+  as Nerd Font versions of Source Code Pro or Hack, with a search box. (#109)
+
+- **Terminal animations** — two optional effects in Settings → Terminal &
+  Theme, both off by default: the cursor stretches to its new position when
+  it jumps, and a light sweeps across the selected text when you copy it. They
+  stay off when your system asks for reduced motion. (#110)
 
 ### Changed
 
@@ -68,6 +83,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Ctrl shortcuts on non-Latin keyboard layouts** — Ctrl+C, Ctrl+D and other
+  Ctrl+letter keys now work in the terminal when a layout such as Russian is
+  active. Copy, paste, search, select all and clear work there too, and Ctrl+K
+  opens Quick Connect. (#114)
+
 - **macOS: connections to local network hosts** — Termimus now asks for the
   macOS Local Network permission, so SSH, SFTP and tunnels to LAN hosts no
   longer fail with "No route to host" (error 65) when the app is opened from
@@ -81,6 +101,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as root) no longer shift the cursor or garble line editing. (#90)
 - **IP highlighting** — clock times like `14:41:16` are no longer highlighted
   as IPv6 addresses. (#89)
+- **Terminal font size unit** — Settings showed the font size in points (pt),
+  but the terminal has always used pixels. It now says px; the size of your
+  text does not change. (#111)
 - **Quick Connect to unsaved hosts** — typing an address such as
   `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
   instead of failing with "Host not found". Termimus uses your SSH agent if

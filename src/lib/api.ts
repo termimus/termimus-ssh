@@ -488,6 +488,8 @@ export const api = {
   getLocalHomeDir: () => invoke<string>("local_home_dir"),
   /** Drive roots such as "D:\\"; empty on Linux and macOS */
   listLocalDrives: () => invoke<string[]>("local_drives"),
+  /** Installed monospaced font families, sorted */
+  listMonospaceFonts: () => invoke<string[]>("list_monospace_fonts"),
   listLocal: (path?: string) => invoke<FileEntry[]>("local_list", { path: path ?? null }),
   mkdirLocal: (path: string) => invoke<void>("local_mkdir", { path }),
   deleteLocal: (path: string, isDir: boolean) =>
@@ -596,8 +598,8 @@ export const api = {
   deleteAiProvider: (id: string) => invoke<void>("ai_provider_delete", { id }),
   testAiProvider: (id?: string, tempInput?: AiProviderInput) =>
     invoke<string>("ai_provider_test", { id: id ?? null, tempInput: tempInput ?? null }),
-  listOllamaModels: (baseUrl: string) =>
-    invoke<string[]>("ai_ollama_list_models", { baseUrl }),
+  listAiModels: (id: string | undefined, input: AiProviderInput) =>
+    invoke<string[]>("ai_provider_list_models", { id: id ?? null, input }),
   generateTerminalCommand: (request: TerminalAiRequest) =>
     invoke<AiCommandResult>("ai_generate_terminal_command", { request }),
   explainTerminalError: (request: TerminalAiRequest) =>

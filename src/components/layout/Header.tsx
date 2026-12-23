@@ -29,6 +29,7 @@ import { useHostStore } from "../../stores/useHostStore";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { useRightPanelStore } from "../../stores/useRightPanelStore";
 import { getAllSessionIdsInTree, getAllLeafPanes, findPaneById } from "../../lib/layoutTree";
+import { shortcutKey } from "../../lib/keyboardLayout";
 import { QuickConnectModal } from "./QuickConnectModal";
 import { ActiveTab } from "./Sidebar";
 
@@ -268,7 +269,7 @@ export function Header({
     // - Ctrl+K / Cmd+K: Quick Connect
     // - F11 / Cmd+Ctrl+F: Toggle True Fullscreen Space
     function handleGlobalKeyDown(e: KeyboardEvent) {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      if ((e.ctrlKey || e.metaKey) && shortcutKey(e) === "k") {
         e.preventDefault();
         setIsQuickConnectOpen((prev) => !prev);
       } else if (

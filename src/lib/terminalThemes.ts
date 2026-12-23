@@ -21,7 +21,7 @@ export interface TerminalTheme {
   semantic: TerminalSemanticColors;
   /**
    * Recommended font pairing for this theme. `familyLabel` must match one of
-   * TERMINAL_FONT_LABELS in the theme store. Shown as a one-click suggestion
+   * TERMINAL_FONT_LABELS in terminalFonts.ts. Shown as a one-click suggestion
    * in Settings — never applied automatically.
    */
   suggestedFont?: {
@@ -308,6 +308,45 @@ export const TERMINAL_THEMES: TerminalTheme[] = [
       ip: "#2aa198",
       mac: "#93a1a1",
       command: "#2aa198",
+    },
+  },
+  {
+    id: "ghostty",
+    label: "Ghostty",
+    description: "Default colors of the Ghostty terminal",
+    xterm: {
+      background: "#282c34",
+      foreground: "#ffffff",
+      cursor: "#ffffff",
+      cursorAccent: "#282c34",
+      // Ghostty inverts selected text; a tint keeps its colors readable.
+      selectionBackground: "#ffffff40",
+      black: "#1d1f21",
+      red: "#cc6666",
+      green: "#b5bd68",
+      yellow: "#f0c674",
+      blue: "#81a2be",
+      magenta: "#b294bb",
+      cyan: "#8abeb7",
+      white: "#c5c8c6",
+      brightBlack: "#666666",
+      brightRed: "#d54e53",
+      brightGreen: "#b9ca4a",
+      brightYellow: "#e7c547",
+      brightBlue: "#7aa6da",
+      brightMagenta: "#c397d8",
+      brightCyan: "#70c0b1",
+      brightWhite: "#eaeaea",
+    },
+    semantic: {
+      error: "#cc6666",
+      warning: "#f0c674",
+      success: "#b5bd68",
+      info: "#81a2be",
+      debug: "#b294bb",
+      ip: "#8abeb7",
+      mac: "#70c0b1",
+      command: "#b5bd68",
     },
   },
   {

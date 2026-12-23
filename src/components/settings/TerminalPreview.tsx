@@ -66,7 +66,7 @@ export function TerminalPreview({
         </div>
         {font && (
           <span className="text-[10px] font-mono text-[var(--text-muted)] opacity-80">
-            {font.fontSize.toFixed(1)}pt · lh {font.lineHeight.toFixed(2)}
+            {font.fontSize.toFixed(1)}px · lh {font.lineHeight.toFixed(2)}
           </span>
         )}
       </div>
