@@ -1,6 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Palette, Type, Highlighter, RotateCcw, Check, Clipboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { api } from "../../lib/api";
+import {
+  TERMINAL_FONT_FAMILIES,
+  TERMINAL_FONT_LABELS,
+  normalizeFontFamily,
+  terminalFontOptions,
+} from "../../lib/terminalFonts";
 import { TERMINAL_THEMES } from "../../lib/terminalThemes";
 import {
   BUILTIN_PROFILES,
@@ -14,9 +21,6 @@ import type { ColorRef } from "../../lib/highlight/types";
 import type { TerminalSemanticColors } from "../../lib/terminalThemes";
 import {
   useTerminalThemeStore,
-  TERMINAL_FONT_FAMILIES,
-  TERMINAL_FONT_LABELS,
-  normalizeFontFamily,
   type TerminalCursorStyle,
 } from "../../stores/useTerminalThemeStore";
 import { useSettingsStore } from "../../stores/useSettingsStore";
@@ -68,6 +72,18 @@ export function TerminalThemeTab() {
   const setThemeId = useTerminalThemeStore((s) => s.setThemeId);
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
+  const [installedFonts, setInstalledFonts] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .listMonospaceFonts()
+      .then(setInstalledFonts)
+      .catch((e) => console.error("Failed to list installed fonts:", e));
+  }, []);
+  const fontFamily = normalizeFontFamily(font.fontFamily);
+  const fontOptions = useMemo(
+    () => terminalFontOptions(installedFonts, fontFamily),
+    [installedFonts, fontFamily]
+  );
   const highlight = useTerminalThemeStore((s) => s.highlight);
   const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
   const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
@@ -215,12 +231,10 @@ export function TerminalThemeTab() {
             </div>
             <div className="w-64 shrink-0">
               <CustomSelect
-                value={normalizeFontFamily(font.fontFamily)}
+                value={fontFamily}
                 onChange={(v) => setFont({ fontFamily: v })}
-                options={TERMINAL_FONT_FAMILIES.map((f, i) => ({
-                  value: f,
-                  label: TERMINAL_FONT_LABELS[i],
-                }))}
+                options={fontOptions}
+                searchable
               />
             </div>
           </div>

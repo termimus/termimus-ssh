@@ -90,7 +90,7 @@ export const settingsRu = {
     fontTitle: "Настройки шрифта",
     fontDesc: "Настройте моноширинный шрифт терминала.",
     fontFamily: "Шрифт",
-    fontFamilyDesc: "JetBrains Mono, Fira Code и символы Nerd Font / Powerline входят в комплект и доступны без сети.",
+    fontFamilyDesc: "JetBrains Mono, Fira Code и символы Nerd Font / Powerline входят в комплект и доступны без сети. В списке есть и моноширинные шрифты, установленные на этом компьютере.",
     fontSize: "Размер шрифта",
     fontSizeRange: "От 9 до 24 пт.",
     lineHeight: "Высота строки",

@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   imported (you are asked for them when connecting); keys are linked by their Keychain name. A CSV template with
   examples can be downloaded from the dialog. (#102, part of #87)
 
+- **Installed fonts in the terminal** — Settings → Terminal & Theme → Font
+  Family now also lists the monospaced fonts installed on your computer, such
+  as Nerd Font versions of Source Code Pro or Hack, with a search box.
+
 ### Changed
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent

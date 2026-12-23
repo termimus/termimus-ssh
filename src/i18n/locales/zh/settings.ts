@@ -92,7 +92,7 @@ export const settingsZh: typeof settingsEn = {
     fontTitle: "字体设置",
     fontDesc: "配置终端画布的等宽字体排版。",
     fontFamily: "字体名称",
-    fontFamilyDesc: "内置字体包含 JetBrains Mono、Fira Code 以及 Nerd Font / Powerline 特殊符号 (100% 离线)。",
+    fontFamilyDesc: "内置字体包含 JetBrains Mono、Fira Code 以及 Nerd Font / Powerline 特殊符号 (100% 离线)。列表中还包含本机已安装的等宽字体。",
     fontSize: "字体大小",
     fontSizeRange: "范围 9 – 24 pt。",
     lineHeight: "行高比例",

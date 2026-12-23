@@ -2,6 +2,7 @@ pub mod ai;
 pub mod biometric;
 pub mod commands;
 pub mod db;
+pub mod fonts;
 pub mod hostimport;
 pub mod pty;
 pub mod sftp;
@@ -91,6 +92,7 @@ pub fn run() {
             commands::sftp_stat_many,
             commands::local_home_dir,
             commands::local_drives,
+            commands::list_monospace_fonts,
             commands::local_list,
             commands::local_mkdir,
             commands::local_delete,

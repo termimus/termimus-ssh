@@ -21,7 +21,7 @@ export interface TerminalTheme {
   semantic: TerminalSemanticColors;
   /**
    * Recommended font pairing for this theme. `familyLabel` must match one of
-   * TERMINAL_FONT_LABELS in the theme store. Shown as a one-click suggestion
+   * TERMINAL_FONT_LABELS in terminalFonts.ts. Shown as a one-click suggestion
    * in Settings — never applied automatically.
    */
   suggestedFont?: {
