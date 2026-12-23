@@ -16,7 +16,9 @@ jobs:
       matrix:
         include:
           - platform: 'ubuntu-22.04'
-            args: '--bundles deb,appimage'
+            args: '--bundles deb,rpm,appimage'
+          - platform: 'ubuntu-22.04-arm'
+            args: '--bundles deb,rpm,appimage'
           - platform: 'macos-latest'
             args: '--target universal-apple-darwin'
           - platform: 'windows-latest'
@@ -29,13 +31,14 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: startsWith(matrix.platform, 'ubuntu')
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             pkg-config build-essential \
             libwebkit2gtk-4.1-dev libssl-dev \
-            libayatana-appindicator3-dev librsvg2-dev
+            libayatana-appindicator3-dev librsvg2-dev \
+            xdg-utils file
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
@@ -62,7 +65,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Termimus ${{ github.ref_name }}'
-          releaseBody: 'See the CHANGELOG or commit history for details on this release. Installers for Linux (.deb, .AppImage), macOS (.dmg, universal binary), and Windows (.msi, .exe) are attached below.'
+          releaseBody: 'See the CHANGELOG or commit history for details on this release. Installers for Linux (.deb, .rpm, .AppImage; x64 and ARM64), macOS (.dmg, universal binary), and Windows (.msi, .exe) are attached below.'
           releaseDraft: true
           prerelease: false
           args: ${{ matrix.args }}

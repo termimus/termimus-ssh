@@ -99,11 +99,12 @@ Two GitHub Actions workflows run automatically and in parallel:
 
 ### A. Desktop App Build (`.github/workflows/release.yml`)
 
-Three virtual machines run simultaneously using `tauri-apps/tauri-action@v1` (Node.js 22):
+Four virtual machines run simultaneously using `tauri-apps/tauri-action@v1` (Node.js 22):
 
 | Runner | Tauri Args | Output Artifacts |
 |---|---|---|
-| `ubuntu-22.04` | `--bundles deb,appimage` | `.deb` (Debian/Ubuntu) · `.AppImage` (portable, all distros) |
+| `ubuntu-22.04` | `--bundles deb,rpm,appimage` | x64 `.deb` (Debian/Ubuntu) · `.rpm` (Fedora/openSUSE) · `.AppImage` (portable, most distros) |
+| `ubuntu-22.04-arm` | `--bundles deb,rpm,appimage` | The same three formats for ARM64 |
 | `macos-latest` | `--target universal-apple-darwin` | `.dmg` — Universal binary (Intel `x86_64` + Apple Silicon `arm64`) |
 | `windows-latest` | `--bundles msi,nsis` | `.msi` (Windows Installer) · `.exe` (NSIS setup executable) |
 
@@ -129,17 +130,17 @@ Because `releaseDraft: true` is set in the workflow, all installer files are att
 
 ### Steps to Publish
 
-1. Open the **Actions** tab and wait for the **"Build and Release Desktop App"** workflow to show a green ✅ across all three platforms:
+1. Open the **Actions** tab and wait for the **"Build and Release Desktop App"** workflow to show a green ✅ across all four jobs:
    `https://github.com/termimus/termimus-ssh/actions`
 
 2. Open the **Releases** tab:
    `https://github.com/termimus/termimus-ssh/releases`
 
-3. You will see a **Draft** release titled `Termimus vX.Y.Z` with all installer files already attached (`.deb`, `.AppImage`, `.dmg`, `.msi`, `.exe`).
+3. You will see a **Draft** release titled `Termimus vX.Y.Z` with all installer files already attached (`.deb`, `.rpm`, `.AppImage`, `.dmg`, `.app.tar.gz`, `.msi`, `.exe`).
 
 4. Click **Edit** (pencil icon) on the draft:
    - Fill in or adjust the release notes.
-   - **Do not delete the attached installer files.**
+   - **Do not delete or rename the attached installer files.** `install/install.sh` and `install/install.ps1` find them by name (macOS uses the `.app.tar.gz`).
 
 5. Click the green **Publish release** button.
 
@@ -162,7 +163,7 @@ When editing and publishing the draft release on GitHub, use this format:
 
 | Platform | File | Notes |
 |---|---|---|
-| Linux | `.deb` / `.AppImage` | Attach below |
+| Linux | `.deb` / `.rpm` / `.AppImage` | x64 and ARM64, attached below |
 | macOS | `.dmg` | Universal binary (Intel + Apple Silicon) |
 | Windows | `.msi` / `.exe` | Attach below |
 

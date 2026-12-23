@@ -45,6 +45,9 @@
     "linux": {
       "deb": {
         "depends": ["libfido2-1"]
+      },
+      "rpm": {
+        "depends": ["libfido2.so.1()(64bit)"]
       }
     },
     "icon": [
