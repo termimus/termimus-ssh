@@ -1,11 +1,17 @@
-import { Palette, Type, Highlighter, RotateCcw, Check } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { Palette, Type, Highlighter, RotateCcw, Check, Clipboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TERMINAL_THEMES } from "../../lib/terminalThemes";
 import {
-  HIGHLIGHT_PATTERNS,
-  HIGHLIGHT_LABELS,
-  type HighlightKey,
-} from "../../lib/highlightPatterns";
+  BUILTIN_PROFILES,
+  BUILTIN_SKIPPED_RULES,
+  DEFAULT_PROFILE_ID,
+} from "../../lib/highlight/builtins";
+import { getMatcher } from "../../lib/highlight/matcherClient";
+import { resolveProfile } from "../../lib/highlight/resolve";
+import { ruleSource } from "../../lib/highlight/schema";
+import type { ColorRef } from "../../lib/highlight/types";
+import type { TerminalSemanticColors } from "../../lib/terminalThemes";
 import {
   useTerminalThemeStore,
   TERMINAL_FONT_FAMILIES,
@@ -13,6 +19,7 @@ import {
   normalizeFontFamily,
   type TerminalCursorStyle,
 } from "../../stores/useTerminalThemeStore";
+import { useSettingsStore } from "../../stores/useSettingsStore";
 import { CustomSelect } from "../ui/CustomSelect";
 import { TerminalPreview } from "./TerminalPreview";
 
@@ -41,15 +48,19 @@ function Toggle({
   );
 }
 
-const HIGHLIGHT_ORDER: HighlightKey[] = [
-  "error",
-  "warning",
-  "success",
-  "info",
-  "debug",
-  "ip",
-  "mac",
-];
+/** Rules of the built-in profile, listed as toggles in Settings. */
+const COMMON_RULES = resolveProfile(DEFAULT_PROFILE_ID, BUILTIN_PROFILES, new Set());
+
+/** Rules the matcher paused for running too long (app-wide). */
+const subscribePaused = (onChange: () => void) => getMatcher().subscribe(onChange);
+const pausedSnapshot = () => getMatcher().pausedRules;
+/** Whether the matcher worker runs at all (app-wide). */
+const subscribeMatcherStatus = (onChange: () => void) => getMatcher().subscribeStatus(onChange);
+const matcherAvailableSnapshot = () => getMatcher().available;
+
+function colorOf(ref: ColorRef, semantic: TerminalSemanticColors): string {
+  return ref.startsWith("#") ? ref : semantic[ref as keyof TerminalSemanticColors];
+}
 
 export function TerminalThemeTab() {
   const { t } = useTranslation();
@@ -58,10 +69,17 @@ export function TerminalThemeTab() {
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
   const highlight = useTerminalThemeStore((s) => s.highlight);
-  const setHighlight = useTerminalThemeStore((s) => s.setHighlight);
+  const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
+  const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
+  const pausedRules = useSyncExternalStore(subscribePaused, pausedSnapshot);
+  const matcherAvailable = useSyncExternalStore(subscribeMatcherStatus, matcherAvailableSnapshot);
   const resetDefaults = useTerminalThemeStore((s) => s.resetDefaults);
   const getTheme = useTerminalThemeStore((s) => s.getTheme);
   const theme = getTheme();
+  const selectToCopyPaste = useSettingsStore((s) => s.selectToCopyPaste);
+  const setSelectToCopyPaste = useSettingsStore((s) => s.setSelectToCopyPaste);
+  const useOscTitleAsTabName = useSettingsStore((s) => s.useOscTitleAsTabName);
+  const setUseOscTitleAsTabName = useSettingsStore((s) => s.setUseOscTitleAsTabName);
 
   return (
     <div className="space-y-5">
@@ -294,37 +312,157 @@ export function TerminalThemeTab() {
         </div>
 
         <div className="divide-y divide-[var(--border)]/60 text-xs">
-          {HIGHLIGHT_ORDER.map((key) => {
-            const pattern = HIGHLIGHT_PATTERNS.find((p) => p.key === key);
-            const color =
-              theme.semantic[key as keyof typeof theme.semantic];
+          <div className="px-5 py-3 flex items-center justify-between gap-4">
+            <p className="font-semibold text-[var(--text-primary)]">
+              {t("settings.terminal.highlightEnabled")}
+            </p>
+            <Toggle
+              checked={highlight.enabled}
+              onChange={(v) => setHighlightSettings({ enabled: v })}
+              label={t("settings.terminal.highlightEnabled")}
+            />
+          </div>
+          {(
+            [
+              ["keepExistingColors", "highlightKeepColors", "highlightKeepColorsDesc"],
+              ["inAltScreen", "highlightAltScreen", "highlightAltScreenDesc"],
+            ] as const
+          ).map(([key, title, desc]) => (
+            <div
+              key={key}
+              className={`px-5 py-2.5 flex items-center justify-between gap-4 ${
+                highlight.enabled ? "" : "opacity-50 pointer-events-none"
+              }`}
+            >
+              <div className="min-w-0">
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {t(`settings.terminal.${title}`)}
+                </p>
+                <p className="text-[10px] text-[var(--text-muted)]">
+                  {t(`settings.terminal.${desc}`)}
+                </p>
+              </div>
+              <Toggle
+                checked={highlight[key]}
+                onChange={(v) => setHighlightSettings({ [key]: v })}
+                label={t(`settings.terminal.${title}`)}
+              />
+            </div>
+          ))}
+          {highlight.enabled && !matcherAvailable && (
+            <p className="px-5 py-2.5 text-[10px] text-[var(--warning)]">
+              {t("settings.terminal.highlightUnavailable")}
+            </p>
+          )}
+          {BUILTIN_SKIPPED_RULES.length > 0 && (
+            <p
+              className={`px-5 py-2.5 text-[10px] text-[var(--warning)] ${
+                highlight.enabled ? "" : "opacity-50"
+              }`}
+            >
+              {t("settings.terminal.highlightRulesSkipped", {
+                rules: BUILTIN_SKIPPED_RULES.map((id) => {
+                  const ruleId = id.slice(id.indexOf("/") + 1);
+                  return t(`settings.terminal.highlightRules.${ruleId}`, { defaultValue: ruleId });
+                }).join(", "),
+              })}
+            </p>
+          )}
+          {COMMON_RULES.map((rule) => {
+            const label = t(`settings.terminal.highlightRules.${rule.id}`, {
+              defaultValue: rule.name ?? rule.id,
+            });
+            const enabled = !highlight.disabledBuiltinRules.includes(rule.qualifiedId);
+            const paused = enabled && pausedRules.has(rule.qualifiedId);
             return (
               <div
-                key={key}
-                className="px-5 py-2.5 flex items-center justify-between gap-4"
+                key={rule.qualifiedId}
+                className={`px-5 py-2.5 flex items-center justify-between gap-4 ${
+                  highlight.enabled ? "" : "opacity-50 pointer-events-none"
+                }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
                     className="h-3 w-3 rounded-full shrink-0 border border-white/20"
-                    style={{ background: color }}
+                    style={{ background: colorOf(rule.color, theme.semantic) }}
                   />
                   <div className="min-w-0">
-                    <p className="font-semibold text-[var(--text-primary)]">
-                      {HIGHLIGHT_LABELS[key]}
-                    </p>
+                    <p className="font-semibold text-[var(--text-primary)]">{label}</p>
                     <p className="text-[10px] font-mono text-[var(--text-muted)] truncate">
-                      {pattern?.regex.source.slice(0, 64)}
+                      {rule.examples?.length
+                        ? rule.examples.join("  ·  ")
+                        : ruleSource(rule).slice(0, 64)}
                     </p>
+                    {paused && (
+                      <p className="text-[10px] text-[var(--warning)] flex items-center gap-2">
+                        {t("settings.terminal.highlightRulePaused")}
+                        <button
+                          type="button"
+                          onClick={() => getMatcher().resume(rule.qualifiedId)}
+                          className="font-semibold underline cursor-pointer hover:text-[var(--text-primary)]"
+                        >
+                          {t("settings.terminal.highlightRuleResume")}
+                        </button>
+                      </p>
+                    )}
                   </div>
                 </div>
                 <Toggle
-                  checked={highlight[key]}
-                  onChange={(v) => setHighlight(key, v)}
-                  label={`Toggle ${HIGHLIGHT_LABELS[key]}`}
+                  checked={enabled}
+                  onChange={(v) => setBuiltinRuleEnabled(rule.qualifiedId, v)}
+                  label={label}
                 />
               </div>
             );
           })}
+        </div>
+      </div>
+
+      {/* ── Clipboard: select to copy, right-click to paste ───────────── */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] shadow-sm">
+        <div className="rounded-t-2xl border-b border-[var(--border)] px-5 py-3.5 bg-[var(--surface-container)]/30">
+          <h4 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <Clipboard size={15} className="text-[var(--primary)]" />
+            {t("settings.terminal.clipboardTitle")}
+          </h4>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            {t("settings.terminal.clipboardDesc")}
+          </p>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4 text-xs">
+          <p className="font-semibold text-[var(--text-primary)]">
+            {t("settings.terminal.clipboardTitle")}
+          </p>
+          <Toggle
+            checked={selectToCopyPaste}
+            onChange={setSelectToCopyPaste}
+            label={t("settings.terminal.clipboardTitle")}
+          />
+        </div>
+      </div>
+
+      {/* ── Terminal-set title ──────────────────────────────────────────── */}
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] shadow-sm">
+        <div className="rounded-t-2xl border-b border-[var(--border)] px-5 py-3.5 bg-[var(--surface-container)]/30">
+          <h4 className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-2">
+            <Type size={15} className="text-[var(--primary)]" />
+            {t("settings.terminal.oscTitleAsTabNameTitle")}
+          </h4>
+          <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+            {t("settings.terminal.oscTitleAsTabNameDesc")}
+          </p>
+        </div>
+
+        <div className="p-5 flex items-center justify-between gap-4 text-xs">
+          <p className="font-semibold text-[var(--text-primary)]">
+            {t("settings.terminal.oscTitleAsTabNameTitle")}
+          </p>
+          <Toggle
+            checked={useOscTitleAsTabName}
+            onChange={setUseOscTitleAsTabName}
+            label={t("settings.terminal.oscTitleAsTabNameTitle")}
+          />
         </div>
       </div>
 

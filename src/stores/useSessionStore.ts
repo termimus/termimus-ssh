@@ -26,11 +26,31 @@ export interface SshTab {
   id: string; // session_id
   hostId: string;
   hostLabel: string;
+  /** Title set by the program running in the terminal (OSC 0/2). Absent when no title is set. */
+  oscTitle?: string;
   hostAddress: string;
   connected: boolean;
   connecting: boolean;
   error?: string;
   isLocal?: boolean;
+  /** Set for a Quick Connect session to a host that is not saved: there is
+   * no host record to look up, so the tab carries where to connect. */
+  adhoc?: AdhocTarget;
+}
+
+/** Id prefix Quick Connect gives to a host that is not saved. */
+export const ADHOC_HOST_PREFIX = "adhoc-";
+
+export interface AdhocTarget {
+  address: string;
+  port: number;
+  username: string;
+}
+
+function adhocTargetOf(host: Host): AdhocTarget | undefined {
+  return host.id.startsWith(ADHOC_HOST_PREFIX)
+    ? { address: host.address, port: host.port, username: host.username }
+    : undefined;
 }
 
 export type DropZone = "left" | "right" | "top" | "bottom" | "center";
@@ -108,6 +128,8 @@ interface SessionState {
   setActiveGroup: (groupId: string) => void;
   setSessionConnected: (sessionId: string, connected: boolean) => void;
   setSessionError: (sessionId: string, error: string) => void;
+  /** Records the title a program set via OSC 0/2 for a tab; an empty title clears it. */
+  setSessionTitle: (sessionId: string, title: string) => void;
   sendTextToActiveSession: (text: string) => Promise<boolean>;
   /**
    * Writes an AI-generated command to ONE session (never broadcast). The
@@ -168,6 +190,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       hostId: host.id,
       hostLabel: host.label,
       hostAddress: `${host.username}@${host.address}`,
+      adhoc: adhocTargetOf(host),
       connected: false,
       connecting: true,
     };
@@ -232,6 +255,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
       hostId: host.id,
       hostLabel: host.label,
       hostAddress: `${host.username}@${host.address}`,
+      adhoc: adhocTargetOf(host),
       connected: false,
       connecting: true,
     };
@@ -477,6 +501,7 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         hostId: host.id,
         hostLabel: host.label,
         hostAddress: `${host.username}@${host.address}`,
+        adhoc: adhocTargetOf(host),
         connected: false,
         connecting: true,
       };
@@ -840,6 +865,21 @@ export const useSessionStore = create<SessionState>((set, get) => ({
         t.id === sessionId ? { ...t, error, connecting: false } : t
       ),
     }));
+  },
+
+  setSessionTitle: (sessionId: string, title: string) => {
+    const next = title.trim() ? title.trim() : undefined;
+    set((state) => {
+      const tab = state.tabs.find((t) => t.id === sessionId);
+      // Skip the update when the title is unchanged so a program that
+      // re-emits its title (e.g. on redraw) doesn't re-render the header.
+      if (!tab || tab.oscTitle === next) return {};
+      return {
+        tabs: state.tabs.map((t) =>
+          t.id === sessionId ? { ...t, oscTitle: next } : t
+        ),
+      };
+    });
   },
 
   toggleGroupBroadcast: (groupId?: string) => {

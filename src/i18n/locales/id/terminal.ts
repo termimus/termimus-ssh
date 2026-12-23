@@ -85,6 +85,17 @@ export const terminalId: typeof terminalEn = {
     securityKeyPin: "PIN kunci keamanan",
     securityKeyPinHint: "Masukkan PIN kunci keamanan fisik Anda, bukan kata sandi server. PIN tetap di perangkat ini dan tidak disimpan.",
   },
+  hostKeyChanged: {
+    title: "Host key berubah",
+    description:
+      "Server ini menunjukkan kunci identitas yang berbeda dari yang sebelumnya kamu percayai, jadi koneksi dihentikan. Ini bisa terjadi setelah server diinstal ulang atau kuncinya dibuat ulang, tapi bisa juga berarti ada pihak yang menyadap koneksi.",
+    trustedKey: "Kunci tepercaya (sejak {{date}})",
+    presentedKey: "Kunci yang ditunjukkan sekarang",
+    advice:
+      "Percayai kunci baru hanya jika perubahan ini memang diharapkan, sebaiknya setelah mencocokkan fingerprint dengan admin server. Lalu tekan Coba Lagi untuk menyambung ulang.",
+    keepOld: "Pertahankan kunci lama",
+    trustNew: "Percayai kunci baru",
+  },
   broadcastBanner: {
     active: "Interkoneksi Aktif:",
     mirrored: "Ketikan dicerminkan ke {{count}} terminal terbagi",

@@ -2,12 +2,42 @@ import { useState, useMemo, useEffect } from "react";
 import { Zap, Server, Plus, X, Terminal, Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useHostStore } from "../../stores/useHostStore";
-import { useSessionStore } from "../../stores/useSessionStore";
+import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useVaultStore } from "../../stores/useVaultStore";
 import { Host } from "../../lib/api";
 
 // openSession is a single stable action reference; selecting it directly avoids
 // subscribing this modal to unrelated useSessionStore state changes.
+
+/**
+ * Splits Quick Connect input of the form `[user@]host[:port]`. IPv6
+ * addresses are accepted bare (`fe80::1`, no port) or in brackets
+ * (`[fe80::1]:2222`). The user defaults to root and the port to 22.
+ */
+function parseAdhocTarget(input: string): { username: string; address: string; port: number } {
+  let rest = input;
+  let username = "root";
+  const at = rest.lastIndexOf("@");
+  if (at !== -1) {
+    username = rest.slice(0, at) || username;
+    rest = rest.slice(at + 1);
+  }
+
+  let address = rest;
+  let portText = "";
+  const bracketed = /^\[([^\]]+)\](?::(\d*))?$/.exec(rest);
+  if (bracketed) {
+    address = bracketed[1];
+    portText = bracketed[2] ?? "";
+  } else if (rest.indexOf(":") === rest.lastIndexOf(":") && rest.includes(":")) {
+    // Exactly one colon: host:port. Two or more is a bare IPv6 address.
+    [address, portText] = rest.split(":");
+  }
+
+  const parsedPort = parseInt(portText, 10);
+  const port = parsedPort >= 1 && parsedPort <= 65535 ? parsedPort : 22;
+  return { username, address: address.trim(), port };
+}
 
 interface QuickConnectModalProps {
   isOpen: boolean;
@@ -94,24 +124,12 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
       return;
     }
 
-    // Otherwise parse ad-hoc: [username@]hostname[:port]
-    let username = "root";
-    let address = val;
-    let port = 22;
-
-    if (address.includes("@")) {
-      const parts = address.split("@");
-      username = parts[0];
-      address = parts[1];
-    }
-    if (address.includes(":")) {
-      const parts = address.split(":");
-      address = parts[0];
-      port = parseInt(parts[1], 10) || 22;
-    }
+    // Otherwise connect to an unsaved host: [username@]hostname[:port]
+    const { username, address, port } = parseAdhocTarget(val);
+    if (!address) return;
 
     const tempHost: Host = {
-      id: `adhoc-${Date.now()}`,
+      id: `${ADHOC_HOST_PREFIX}${Date.now()}`,
       label: `${username}@${address}`,
       address,
       port,
@@ -144,7 +162,7 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Type host, IP, or user@hostname:port to connect..."
+            placeholder={t("nav.quickConnectDialog.placeholder")}
             className="flex-1 bg-transparent font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none"
           />
           {input && (
@@ -166,7 +184,7 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
 
         {/* Action button to create new configured host */}
         <div className="flex items-center justify-between border-b border-[var(--border)]/60 bg-[var(--canvas)]/40 px-3 py-1.5 text-[11px] text-[var(--text-muted)]">
-          <span>{input.trim() ? "Search results / Press Enter to connect" : "Saved Hosts"}</span>
+          <span>{input.trim() ? t("nav.quickConnectDialog.results") : t("nav.quickConnectDialog.savedHosts")}</span>
           <button
             type="button"
             onClick={() => {
@@ -199,7 +217,7 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
                   <div className="truncate text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                     <span>{t("terminal.runLocalTerminal")}</span>
                     <span className="rounded bg-[var(--surface-container)] px-1.5 py-0.2 font-mono text-[9px] text-[var(--primary)] border border-[var(--border)]">
-                      device
+                      {t("nav.quickConnectDialog.device")}
                     </span>
                   </div>
                   <div className="truncate font-mono text-[11px] text-[var(--text-muted)]">
@@ -221,13 +239,13 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
               {hosts.length === 0 ? (
                 <>
                   <Server size={28} className="mx-auto mb-2 opacity-30" />
-                  <p>No saved hosts yet.</p>
+                  <p>{t("nav.quickConnectDialog.empty")}</p>
                   <p className="mt-1 font-mono text-[11px]">
-                    Type <code className="text-[var(--primary)]">user@hostname</code> above to connect ad-hoc, or click "New Saved Host".
+                    {t("nav.quickConnectDialog.emptyHint")}
                   </p>
                 </>
               ) : (
-                <p>No saved hosts match "{input}". Press Enter to connect as ad-hoc address.</p>
+                <p>{t("nav.quickConnectDialog.noMatch", { query: input })}</p>
               )}
             </div>
           ) : (
@@ -261,7 +279,7 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
                     </span>
                   ))}
                   <span className="rounded bg-[var(--primary)]/15 px-2 py-1 font-mono text-[10px] font-semibold text-[var(--primary)] opacity-0 group-hover:opacity-100 transition-opacity">
-                    Connect ➔
+                    {t("common.connect")} ➔
                   </span>
                 </div>
               </button>
@@ -271,8 +289,8 @@ export function QuickConnectModal({ isOpen, onClose, onConnect }: QuickConnectMo
 
         {/* Footer Shortcut Helper */}
         <div className="flex items-center justify-between border-t border-[var(--border)] bg-[var(--canvas)] px-3.5 py-2 font-mono text-[10px] text-[var(--text-muted)]">
-          <span>Tip: Press Ctrl+K anytime to open</span>
-          <span>Esc to close</span>
+          <span>{t("nav.quickConnectDialog.openShortcut")}</span>
+          <span>{t("nav.quickConnectDialog.closeShortcut")}</span>
         </div>
       </div>
     </div>

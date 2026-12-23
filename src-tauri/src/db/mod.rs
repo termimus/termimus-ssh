@@ -1,10 +1,12 @@
 pub mod models;
 
 use parking_lot::ReentrantMutex;
-use rusqlite::{params, Connection, Result};
+use rusqlite::{params, Connection, OptionalExtension, Result};
 use std::fs;
 use std::path::PathBuf;
 use models::{Folder, Host, Credential, KeychainItem, PortForwardRule, Snippet, KnownHost, BackupBundle, ImportSummary, Tombstone, WorkspacePreset, PresetNode, AiProvider};
+
+const SYNC_VAULT_MISMATCH_KEY: &str = "sync_vault_mismatch";
 
 pub struct Database {
     /// Reentrant so a multi-step operation (e.g. `import_backup_bundle`) can
@@ -27,6 +29,16 @@ impl Database {
         let db = Database {
             conn: ReentrantMutex::new(conn),
         };
+        db.init_tables()?;
+        Ok(db)
+    }
+
+    /// Fresh in-memory database with the full schema, for unit tests.
+    #[cfg(test)]
+    pub fn open_in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let db = Database { conn: ReentrantMutex::new(conn) };
         db.init_tables()?;
         Ok(db)
     }
@@ -591,12 +603,96 @@ impl Database {
         Ok(())
     }
 
+    /// Checks that `parent_id` is a valid parent for folder `id` (or for a new
+    /// folder when `id` is `None`): the parent must exist, and must not be the
+    /// folder itself or one of its descendants, which would create a cycle.
+    pub fn validate_folder_parent(&self, id: Option<&str>, parent_id: &str) -> std::result::Result<(), String> {
+        let parents = self.folder_parent_map().map_err(|e| e.to_string())?;
+        if !parents.contains_key(parent_id) {
+            return Err("Parent group not found".to_string());
+        }
+        let Some(id) = id else { return Ok(()) };
+        let mut current = Some(parent_id.to_string());
+        let mut steps = 0;
+        while let Some(cur) = current {
+            if cur == id {
+                return Err("A group cannot be moved inside itself or one of its subgroups".to_string());
+            }
+            steps += 1;
+            if steps > parents.len() {
+                // Existing data already contains a cycle above this point;
+                // it doesn't involve `id`, so this move is still safe.
+                break;
+            }
+            current = parents.get(&cur).cloned().flatten();
+        }
+        Ok(())
+    }
+
+    fn folder_parent_map(&self) -> Result<std::collections::HashMap<String, Option<String>>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare("SELECT id, parent_id FROM folders")?;
+        let map = stmt
+            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(map)
+    }
+
+    /// Breaks any parent cycle between folders (possible when two devices
+    /// concurrently nest groups inside each other and then sync) by moving
+    /// one folder of each cycle to the top level. Deterministic: the folder
+    /// with the smallest id in the walk order is detached.
+    fn break_folder_cycles(&self) -> Result<usize> {
+        let mut parents = self.folder_parent_map()?;
+        let mut ids: Vec<String> = parents.keys().cloned().collect();
+        ids.sort();
+        let mut broken = 0;
+        for start in &ids {
+            let mut seen = std::collections::HashSet::new();
+            let mut current = Some(start.clone());
+            while let Some(cur) = current {
+                if !seen.insert(cur.clone()) {
+                    // Only `start` is detached; if the cycle doesn't pass
+                    // through it, a later iteration starting inside it will.
+                    if cur == *start {
+                        parents.insert(start.clone(), None);
+                        let conn = self.conn.lock();
+                        conn.execute("UPDATE folders SET parent_id = NULL WHERE id = ?1", params![start])?;
+                        broken += 1;
+                    }
+                    break;
+                }
+                current = parents.get(&cur).cloned().flatten();
+            }
+        }
+        Ok(broken)
+    }
+
+    /// Deletes a folder. Its subgroups and hosts move up to the deleted
+    /// folder's parent (or to the top level), so nothing inside is lost.
     pub fn delete_folder(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock();
-        let _ = conn.execute("UPDATE hosts SET folder_id = NULL WHERE folder_id = ?1", params![id]);
-        let _ = conn.execute("UPDATE folders SET parent_id = NULL WHERE parent_id = ?1", params![id]);
-        conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let now = chrono::Utc::now().to_rfc3339();
+        let parent_id: Option<String> = conn
+            .query_row("SELECT parent_id FROM folders WHERE id = ?1", params![id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        // Don't bump updated_at: rows merge last-write-wins as a whole, so a
+        // bump would beat unsynced edits to these rows on other devices.
+        // Peers on this version apply the same move when they receive the
+        // folder's tombstone (0.10.0 and older move the contents to the top
+        // level instead), and a merge never lets a stale bundle point these
+        // rows back at the deleted folder.
+        let _ = conn.execute(
+            "UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1",
+            params![id, parent_id],
+        );
+        let _ = conn.execute(
+            "UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1",
+            params![id, parent_id],
+        );
+        conn.execute("DELETE FROM folders WHERE id = ?1", params![id])?;
         let _ = conn.execute(
             "INSERT INTO tombstones (entity_type, entity_id, deleted_at) VALUES ('folder', ?1, ?2)
              ON CONFLICT(entity_type, entity_id) DO UPDATE SET deleted_at=excluded.deleted_at",
@@ -1056,6 +1152,30 @@ impl Database {
         Ok(())
     }
 
+    /// Replaces the trusted key of `address:port` after the user accepted a
+    /// changed host key, but only while the stored fingerprint is still
+    /// `old_fingerprint`: if the entry changed or vanished in the meantime,
+    /// nothing is written and `false` is returned. The new key counts as
+    /// first seen now.
+    pub fn replace_known_host_key(
+        &self,
+        address: &str,
+        port: u16,
+        old_fingerprint: &str,
+        key_type: &str,
+        new_fingerprint: &str,
+        now: &str,
+    ) -> Result<bool> {
+        let conn = self.conn.lock();
+        let changed = conn.execute(
+            "UPDATE known_hosts
+             SET key_type = ?4, fingerprint = ?5, first_seen_at = ?6, last_seen_at = ?6
+             WHERE address = ?1 AND port = ?2 AND fingerprint = ?3",
+            params![address, port, old_fingerprint, key_type, new_fingerprint, now],
+        )?;
+        Ok(changed == 1)
+    }
+
     pub fn list_known_hosts(&self) -> Result<Vec<KnownHost>> {
         let conn = self.conn.lock();
         let mut stmt = conn.prepare(
@@ -1093,6 +1213,40 @@ impl Database {
             params![key, value],
         )?;
         Ok(())
+    }
+
+    /// True when `bundle` carries vault metadata identical to this database's,
+    /// i.e. its credential ciphertext was produced with the same vault key.
+    /// A bundle without vault metadata can't be verified and never matches.
+    pub fn bundle_vault_matches(&self, bundle: &BackupBundle) -> Result<bool> {
+        let (Some(salt), Some(ct)) = (&bundle.vault_salt, &bundle.vault_verifier_ciphertext) else {
+            return Ok(false);
+        };
+        Ok(self.get_vault_meta("salt")?.as_ref() == Some(salt)
+            && self.get_vault_meta("verifier_ciphertext")?.as_ref() == Some(ct))
+    }
+
+    /// Whether the local vault has been set up (has a salt).
+    pub fn vault_initialized(&self) -> Result<bool> {
+        Ok(self.get_vault_meta("salt")?.is_some())
+    }
+
+    /// Persisted "the sync server's vault differs from ours" flag. While set,
+    /// sync pushes are refused so this device can't overwrite the server with
+    /// a bundle encrypted under a stale vault key. Stored in `vault_meta` so it
+    /// survives restarts and is cleared by "Reset Vault".
+    pub fn sync_vault_mismatch(&self) -> Result<bool> {
+        Ok(self.get_vault_meta(SYNC_VAULT_MISMATCH_KEY)?.is_some())
+    }
+
+    pub fn set_sync_vault_mismatch(&self, mismatch: bool) -> Result<()> {
+        if mismatch {
+            self.set_vault_meta(SYNC_VAULT_MISMATCH_KEY, b"1")
+        } else {
+            let conn = self.conn.lock();
+            conn.execute("DELETE FROM vault_meta WHERE key = ?1", params![SYNC_VAULT_MISMATCH_KEY])?;
+            Ok(())
+        }
     }
 
     /// Hard-wipe all credentials and vault metadata (used for "Reset Vault").
@@ -1195,6 +1349,15 @@ impl Database {
             // credentials already in the vault remain readable.
         }
 
+        // Credential ciphertext is only usable if it was encrypted under the
+        // same vault key as this database. The key is Argon2id(password, salt)
+        // and the salt is random per vault (and regenerated on every master
+        // password change), so a differing salt/verifier means a different
+        // key even when the master password is the same. Importing such
+        // ciphertext would yield credentials that can never be decrypted and,
+        // during a merge, could overwrite working local copies via LWW.
+        let credentials_compatible = self.bundle_vault_matches(bundle)?;
+
         // Process incoming tombstones during merge or replace
         for ts in &bundle.tombstones {
             self.save_tombstone(ts)?;
@@ -1213,9 +1376,11 @@ impl Database {
                         if let Ok(Some(local)) = self.get_folder(&ts.entity_id) {
                             let local_time = if !local.updated_at.is_empty() { &local.updated_at } else { &local.created_at };
                             if local_time <= &ts.deleted_at {
+                                // Same as a local delete: contents move up to the
+                                // deleted folder's parent rather than to the top level.
                                 let conn = self.conn.lock();
-                                let _ = conn.execute("UPDATE hosts SET folder_id = NULL WHERE folder_id = ?1", params![&ts.entity_id]);
-                                let _ = conn.execute("UPDATE folders SET parent_id = NULL WHERE parent_id = ?1", params![&ts.entity_id]);
+                                let _ = conn.execute("UPDATE hosts SET folder_id = ?2 WHERE folder_id = ?1", params![&ts.entity_id, &local.parent_id]);
+                                let _ = conn.execute("UPDATE folders SET parent_id = ?2 WHERE parent_id = ?1", params![&ts.entity_id, &local.parent_id]);
                                 let _ = conn.execute("DELETE FROM folders WHERE id = ?1", params![&ts.entity_id]);
                             }
                         } else {
@@ -1261,7 +1426,31 @@ impl Database {
             }
         }
 
+        // A folder this device deleted, which this bundle doesn't bring back.
+        // Deleting a folder moves its contents up without bumping them, so a
+        // bundle pushed by a device that hadn't pulled the delete yet still
+        // points rows at the deleted folder, with the same timestamp. Such a
+        // stale link must not undo the local move (it would otherwise be
+        // dropped and the row would land at the top level).
+        let deleted_folder = |fid: &str| -> bool {
+            if replace_all {
+                return false;
+            }
+            let Ok(Some(del_at)) = self.is_tombstoned("folder", fid) else { return false };
+            !bundle.folders.iter().any(|f| {
+                let t = if !f.updated_at.is_empty() { &f.updated_at } else { &f.created_at };
+                f.id == fid && t > &del_at
+            })
+        };
+
         for folder in &bundle.folders {
+            let mut folder = folder.clone();
+            if let Some(pid) = folder.parent_id.clone() {
+                if deleted_folder(&pid) {
+                    folder.parent_id = self.get_folder(&folder.id)?.and_then(|local| local.parent_id);
+                }
+            }
+            let folder = &folder;
             if !replace_all {
                 let incoming_time = if !folder.updated_at.is_empty() { &folder.updated_at } else { &folder.created_at };
                 if let Ok(Some(del_at)) = self.is_tombstoned("folder", &folder.id) {
@@ -1280,7 +1469,12 @@ impl Database {
             }
             self.save_folder(folder)?;
         }
+        let mut credentials_imported: usize = 0;
+        let credentials_skipped_incompatible = if credentials_compatible { 0 } else { bundle.credentials.len() };
         for cred in &bundle.credentials {
+            if !credentials_compatible {
+                break;
+            }
             if !replace_all {
                 let cred_time = if !cred.updated_at.is_empty() { &cred.updated_at } else { &cred.created_at };
                 if let Ok(Some(del_at)) = self.is_tombstoned("credential", &cred.id) {
@@ -1298,6 +1492,7 @@ impl Database {
                 }
             }
             self.save_credential(cred)?;
+            credentials_imported += 1;
         }
         for host in &bundle.hosts {
             if !replace_all {
@@ -1319,6 +1514,11 @@ impl Database {
             // credential, ...). With foreign_keys=ON that would fail the
             // insert and abort the whole import, so drop the dangling link.
             let mut host = host.clone();
+            if let Some(fid) = host.folder_id.clone() {
+                if deleted_folder(&fid) {
+                    host.folder_id = self.get_host(&host.id)?.and_then(|local| local.folder_id);
+                }
+            }
             if let Some(ref fid) = host.folder_id {
                 if self.get_folder(fid)?.is_none() {
                     host.folder_id = None;
@@ -1449,6 +1649,8 @@ impl Database {
                 [],
             );
         }
+        // Concurrent nesting on two devices can merge into a parent cycle.
+        self.break_folder_cycles()?;
 
         // TOFU / MITM protection: during a merge, never overwrite an existing
         // trusted fingerprint with a different one from the backup — that would
@@ -1485,7 +1687,8 @@ impl Database {
 
         Ok(ImportSummary {
             folders: bundle.folders.len(),
-            credentials: bundle.credentials.len(),
+            credentials: credentials_imported,
+            credentials_skipped_incompatible,
             hosts: bundle.hosts.len(),
             port_forwards: bundle.port_forwards.len(),
             snippets: bundle.snippets.len(),
@@ -1511,11 +1714,54 @@ mod tests {
     use super::*;
 
     fn test_db() -> Database {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        let db = Database { conn: ReentrantMutex::new(conn) };
-        db.init_tables().unwrap();
-        db
+        Database::open_in_memory().unwrap()
+    }
+
+    fn known_host(fingerprint: &str) -> KnownHost {
+        KnownHost {
+            address: "10.0.0.5".into(),
+            port: 22,
+            key_type: "ssh-rsa".into(),
+            fingerprint: fingerprint.into(),
+            first_seen_at: "2026-01-01T00:00:00+00:00".into(),
+            last_seen_at: "2026-01-01T00:00:00+00:00".into(),
+        }
+    }
+
+    #[test]
+    fn replace_known_host_key_swaps_the_trusted_key() {
+        let db = test_db();
+        db.save_known_host(&known_host("SHA256:old")).unwrap();
+
+        let now = "2026-02-01T00:00:00+00:00";
+        assert!(db
+            .replace_known_host_key("10.0.0.5", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", now)
+            .unwrap());
+
+        let kh = db.get_known_host("10.0.0.5", 22).unwrap().unwrap();
+        assert_eq!(kh.fingerprint, "SHA256:new");
+        assert_eq!(kh.key_type, "ssh-ed25519");
+        assert_eq!(kh.first_seen_at, now);
+        assert_eq!(kh.last_seen_at, now);
+    }
+
+    #[test]
+    fn replace_known_host_key_refuses_when_the_stored_key_differs() {
+        let db = test_db();
+        db.save_known_host(&known_host("SHA256:other")).unwrap();
+
+        // The dialog showed "SHA256:old", but the entry has changed since.
+        assert!(!db
+            .replace_known_host_key("10.0.0.5", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", "now")
+            .unwrap());
+        let kh = db.get_known_host("10.0.0.5", 22).unwrap().unwrap();
+        assert_eq!(kh.fingerprint, "SHA256:other");
+
+        // No entry at all (e.g. removed in Known Hosts): nothing is created.
+        assert!(!db
+            .replace_known_host_key("10.0.0.9", 22, "SHA256:old", "ssh-ed25519", "SHA256:new", "now")
+            .unwrap());
+        assert!(db.get_known_host("10.0.0.9", 22).unwrap().is_none());
     }
 
     const T0: &str = "2026-01-01T00:00:00+00:00";
@@ -1600,6 +1846,13 @@ mod tests {
         }
     }
 
+    fn with_vault(mut b: BackupBundle, salt: &[u8], ct: &[u8]) -> BackupBundle {
+        b.vault_salt = Some(salt.to_vec());
+        b.vault_verifier_ciphertext = Some(ct.to_vec());
+        b.vault_verifier_nonce = Some(b"nonce".to_vec());
+        b
+    }
+
     /// DB with one folder, credential, host and vault salt "old-salt".
     fn seeded_db() -> Database {
         let db = test_db();
@@ -1667,7 +1920,9 @@ mod tests {
     #[test]
     fn merge_with_tombstoned_credential_still_imports_host() {
         let db = test_db();
-        let mut b = bundle();
+        db.set_vault_meta("salt", b"s").unwrap();
+        db.set_vault_meta("verifier_ciphertext", b"v").unwrap();
+        let mut b = with_vault(bundle(), b"s", b"v");
         // The credential was deleted after its last update, so the merge
         // skips it — but a host in the same bundle still references it.
         b.tombstones = vec![Tombstone { entity_type: "credential".into(), entity_id: "c1".into(), deleted_at: T1.into() }];
@@ -1684,7 +1939,7 @@ mod tests {
     #[test]
     fn successful_replace_all_commits() {
         let db = seeded_db();
-        let mut b = bundle();
+        let mut b = with_vault(bundle(), b"new-salt", b"new-ct");
         b.folders = vec![folder("f-new")];
         b.credentials = vec![credential("c-new")];
         b.hosts = vec![host("h-new", Some("f-new"), Some("c-new"))];
@@ -1697,5 +1952,222 @@ mod tests {
         assert_eq!(hosts[0].folder_id.as_deref(), Some("f-new"));
         assert_eq!(hosts[0].credential_id.as_deref(), Some("c-new"));
         assert_eq!(db.list_snippets().unwrap().len(), 1);
+    }
+    // ── Issue #62: credentials from a different vault ──────────────────────
+
+    #[test]
+    fn merge_from_different_vault_skips_credentials_and_keeps_local_ones() {
+        let db = seeded_db();
+        // Same credential id, newer timestamp (as after a master password
+        // change on another device), but encrypted under another vault key.
+        let mut foreign = credential("c-old");
+        foreign.ciphertext = vec![9, 9, 9];
+        foreign.updated_at = T1.into();
+        let mut b = with_vault(bundle(), b"other-salt", b"other-ct");
+        b.credentials = vec![foreign, credential("c-foreign")];
+        b.snippets = vec![snippet("s-new")];
+
+        let summary = db.import_backup_bundle(&b, false).unwrap();
+
+        assert_eq!(summary.credentials, 0);
+        assert_eq!(summary.credentials_skipped_incompatible, 2);
+        // The working local credential was NOT overwritten by LWW.
+        assert_eq!(db.get_credential("c-old").unwrap().unwrap().ciphertext, vec![1, 2, 3]);
+        assert!(db.get_credential("c-foreign").unwrap().is_none());
+        // Non-secret data still merges, and local vault meta is untouched.
+        assert_eq!(db.list_snippets().unwrap().len(), 1);
+        assert_eq!(db.get_vault_meta("salt").unwrap().as_deref(), Some(&b"old-salt"[..]));
+    }
+
+    #[test]
+    fn merge_from_same_vault_imports_credentials() {
+        let db = seeded_db();
+        let mut b = with_vault(bundle(), b"old-salt", b"old-ct");
+        b.credentials = vec![credential("c-new")];
+
+        let summary = db.import_backup_bundle(&b, false).unwrap();
+
+        assert_eq!(summary.credentials, 1);
+        assert_eq!(summary.credentials_skipped_incompatible, 0);
+        assert!(db.get_credential("c-new").unwrap().is_some());
+    }
+
+    #[test]
+    fn bundle_without_vault_meta_never_imports_credentials() {
+        let db = seeded_db();
+        let mut b = bundle();
+        b.credentials = vec![credential("c-new")];
+        b.hosts = vec![host("h-new", None, Some("c-new"))];
+
+        let summary = db.import_backup_bundle(&b, true).unwrap();
+
+        assert_eq!(summary.credentials_skipped_incompatible, 1);
+        assert!(db.get_credential("c-new").unwrap().is_none());
+        assert_eq!(db.get_host("h-new").unwrap().unwrap().credential_id, None);
+    }
+
+    #[test]
+    fn merge_into_uninitialized_vault_adopts_bundle_vault() {
+        let db = test_db();
+        let mut b = with_vault(bundle(), b"s", b"v");
+        b.credentials = vec![credential("c1")];
+
+        let summary = db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(summary.vault_meta_restored);
+        assert_eq!(summary.credentials, 1);
+    }
+
+    #[test]
+    fn sync_vault_mismatch_flag_round_trips() {
+        let db = seeded_db();
+        assert!(!db.sync_vault_mismatch().unwrap());
+        db.set_sync_vault_mismatch(true).unwrap();
+        assert!(db.sync_vault_mismatch().unwrap());
+        db.set_sync_vault_mismatch(false).unwrap();
+        assert!(!db.sync_vault_mismatch().unwrap());
+        // Clearing an unset flag is a no-op, not an error.
+        db.set_sync_vault_mismatch(false).unwrap();
+    }
+
+    fn child(id: &str, parent: &str) -> Folder {
+        Folder { parent_id: Some(parent.into()), ..folder(id) }
+    }
+
+    #[test]
+    fn validate_folder_parent_rejects_cycles_and_missing_parents() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+
+        // Valid: a new folder or an unrelated move.
+        assert!(db.validate_folder_parent(None, "c").is_ok());
+        assert!(db.validate_folder_parent(Some("c"), "a").is_ok());
+        // Invalid: itself, a descendant, or a missing parent.
+        assert!(db.validate_folder_parent(Some("a"), "a").is_err());
+        assert!(db.validate_folder_parent(Some("a"), "c").is_err());
+        assert!(db.validate_folder_parent(None, "missing").is_err());
+    }
+
+    #[test]
+    fn delete_folder_moves_contents_to_its_parent() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+        db.save_host(&host("h1", Some("b"), None)).unwrap();
+
+        db.delete_folder("b").unwrap();
+
+        let c = db.get_folder("c").unwrap().unwrap();
+        assert_eq!(c.parent_id.as_deref(), Some("a"));
+        assert_eq!(c.updated_at, T0, "the move must not bump updated_at");
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.folder_id.as_deref(), Some("a"));
+        assert_eq!(h.updated_at, T1, "the move must not bump updated_at");
+
+        // Deleting a top-level folder moves its contents to the top level.
+        db.delete_folder("a").unwrap();
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id, None);
+    }
+
+    #[test]
+    fn merge_tombstone_moves_contents_to_deleted_folders_parent() {
+        let db = test_db();
+        db.save_folder(&folder("a")).unwrap();
+        db.save_folder(&child("b", "a")).unwrap();
+        db.save_folder(&child("c", "b")).unwrap();
+        db.save_host(&host("h1", Some("b"), None)).unwrap();
+
+        let mut b = bundle();
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "b".into(), deleted_at: T1.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(db.get_folder("b").unwrap().is_none());
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn merge_breaks_folder_parent_cycles() {
+        let db = test_db();
+        // Two devices nested a and b inside each other concurrently.
+        let mut b = bundle();
+        b.folders = vec![child("a", "b"), child("b", "a"), child("c", "a")];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let a = db.get_folder("a").unwrap().unwrap();
+        let bf = db.get_folder("b").unwrap().unwrap();
+        // Exactly one of the pair is detached; the other stays nested in it.
+        assert_eq!(a.parent_id, None);
+        assert_eq!(bf.parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+    }
+
+    #[test]
+    fn deleting_a_group_elsewhere_keeps_unsynced_host_edits() {
+        // This device: h1 sits in group g (inside p) and was edited at T2,
+        // after the last sync.
+        const T2: &str = "2026-03-01T00:00:00+00:00";
+        const T3: &str = "2026-04-01T00:00:00+00:00";
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_host(&Host { label: "edited".into(), updated_at: T2.into(), ..host("h1", Some("g"), None) }).unwrap();
+
+        // Another device deleted g at T3. Its copy of h1 moved to p but kept
+        // its old timestamp.
+        let mut b = bundle();
+        b.folders = vec![folder("p")];
+        b.hosts = vec![host("h1", Some("p"), None)];
+        b.tombstones = vec![Tombstone { entity_type: "folder".into(), entity_id: "g".into(), deleted_at: T3.into() }];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        let h = db.get_host("h1").unwrap().unwrap();
+        assert_eq!(h.label, "edited", "the local edit must survive");
+        assert_eq!(h.folder_id.as_deref(), Some("p"), "the host still moves up to the parent");
+    }
+
+    #[test]
+    fn stale_bundle_does_not_undo_a_local_group_delete() {
+        // This device deleted g (inside p): h1 and subgroup c moved up to p.
+        let db = test_db();
+        db.save_folder(&folder("p")).unwrap();
+        db.save_folder(&child("g", "p")).unwrap();
+        db.save_folder(&child("c", "g")).unwrap();
+        db.save_host(&host("h1", Some("g"), None)).unwrap();
+        db.delete_folder("g").unwrap();
+
+        // A device that never saw the delete pushes its full, older snapshot.
+        let mut b = bundle();
+        b.folders = vec![folder("p"), child("g", "p"), child("c", "g")];
+        b.hosts = vec![host("h1", Some("g"), None)];
+        db.import_backup_bundle(&b, false).unwrap();
+
+        assert!(db.get_folder("g").unwrap().is_none(), "the delete stands");
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("p"));
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("p"));
+    }
+
+    #[test]
+    fn replace_all_restores_nested_groups() {
+        let db = seeded_db();
+        let mut b = bundle();
+        // Subgroups listed before their parents, plus one whose parent is
+        // missing from the bundle.
+        b.folders = vec![child("c", "b"), child("b", "a"), folder("a"), child("orphan", "gone")];
+        b.hosts = vec![host("h1", Some("c"), None)];
+
+        db.import_backup_bundle(&b, true).unwrap();
+
+        assert_eq!(db.list_folders().unwrap().len(), 4);
+        assert_eq!(db.get_folder("a").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_folder("b").unwrap().unwrap().parent_id.as_deref(), Some("a"));
+        assert_eq!(db.get_folder("c").unwrap().unwrap().parent_id.as_deref(), Some("b"));
+        // A dangling parent is dropped, not fatal: the group becomes top-level.
+        assert_eq!(db.get_folder("orphan").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.get_host("h1").unwrap().unwrap().folder_id.as_deref(), Some("c"));
     }
 }

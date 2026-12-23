@@ -58,6 +58,7 @@ pub fn run() {
             commands::folder_save,
             commands::folder_delete,
             commands::ssh_connect,
+            commands::ssh_connect_adhoc,
             commands::ssh_write,
             commands::ssh_resize,
             commands::ssh_disconnect,
@@ -112,6 +113,7 @@ pub fn run() {
             commands::ping_hosts,
             commands::known_host_list,
             commands::known_host_delete,
+            commands::known_host_trust_new_key,
             commands::backup_export,
             commands::backup_import,
             commands::sync_test_connection,
@@ -131,6 +133,7 @@ pub fn run() {
             commands::ai_explain_terminal_error,
             commands::ai_detect_environment,
             commands::ai_cancel,
+            commands::ai_classify_command,
         ])
         .build(tauri::generate_context!())
         .expect("error while building termimus application")

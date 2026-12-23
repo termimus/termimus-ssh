@@ -1,8 +1,11 @@
 use russh::client::{self, AuthResult, Handle, Handler, KeyboardInteractiveAuthResponse};
+use russh::keys::agent::client::{AgentClient, AgentStream};
+use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::HashAlg;
 use russh::keys::{decode_secret_key, PrivateKeyWithHashAlg};
-use russh::{Disconnect, MethodKind};
+use russh::{cipher, kex, mac, Disconnect, MethodKind, Preferred};
 use serde::Serialize;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -23,6 +26,27 @@ pub fn configure_tcp_stream(stream: &tokio::net::TcpStream) {
     let _ = socket2::SockRef::from(stream).set_tcp_keepalive(&keepalive);
 }
 
+/// `EHOSTUNREACH` ("No route to host") on macOS/BSD.
+const MACOS_EHOSTUNREACH: i32 = 65;
+
+const LOCAL_NETWORK_HINT: &str = "If this host is on your local network, macOS may be blocking \
+Termimus: allow it in System Settings > Privacy & Security > Local Network, then restart Termimus.";
+
+/// Formats a TCP connect error. On macOS, a connection blocked by Local Network
+/// privacy fails with `EHOSTUNREACH`, which on its own reads like a routing
+/// problem, so append a hint pointing at the permission (#71).
+pub fn describe_connect_error(err: &std::io::Error) -> String {
+    with_local_network_hint(err.to_string(), err.raw_os_error(), cfg!(target_os = "macos"))
+}
+
+fn with_local_network_hint(message: String, raw_os_error: Option<i32>, is_macos: bool) -> String {
+    if is_macos && raw_os_error == Some(MACOS_EHOSTUNREACH) {
+        format!("{message}. {LOCAL_NETWORK_HINT}")
+    } else {
+        message
+    }
+}
+
 /// Creates a standard `russh::client::Config` with SSH-level keepalive enabled.
 /// Sends `keepalive@openssh.com` probes every 15 seconds to ensure sessions
 /// (interactive shells, long-running monitoring like btop/htop, SFTP, tunnels)
@@ -31,7 +55,75 @@ pub fn default_client_config() -> Arc<client::Config> {
     let mut config = client::Config::default();
     config.keepalive_interval = Some(Duration::from_secs(15));
     config.keepalive_max = 4;
+    config.preferred = with_legacy_algorithms(config.preferred);
     Arc::new(config)
+}
+
+/// Legacy key exchanges offered as a last resort, for old embedded SSH
+/// servers (routers, switches, OLTs running Dropbear or vendor stacks) that
+/// support nothing in russh's modern defaults.
+const LEGACY_KEX: &[kex::Name] = &[
+    kex::ECDH_SHA2_NISTP256,
+    kex::ECDH_SHA2_NISTP384,
+    kex::ECDH_SHA2_NISTP521,
+    kex::DH_G14_SHA1,
+];
+
+/// RFC 8308 / OpenSSH strict-kex markers. They are not real key exchanges
+/// and must stay at the end of the kex list, after every real algorithm.
+const KEX_EXTENSION_MARKERS: &[kex::Name] = &[
+    kex::EXTENSION_SUPPORT_AS_CLIENT,
+    kex::EXTENSION_SUPPORT_AS_SERVER,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT,
+    kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+];
+
+/// AES-CBC only: 3DES is left out on purpose (64-bit block, Sweet32).
+const LEGACY_CIPHERS: &[cipher::Name] = &[cipher::AES_128_CBC, cipher::AES_256_CBC];
+
+/// Servers that only speak AES-CBC usually only speak SHA-1 MACs too.
+const LEGACY_MACS: &[mac::Name] = &[mac::HMAC_SHA1_ETM, mac::HMAC_SHA1];
+
+/// Appends legacy algorithms after russh's modern defaults. Negotiation picks
+/// the first algorithm in the client's list that the server also supports,
+/// so modern servers keep negotiating exactly what they did before; only
+/// servers that offer nothing better fall back to these.
+fn with_legacy_algorithms(mut preferred: Preferred) -> Preferred {
+    let mut kex_list: Vec<kex::Name> = preferred
+        .kex
+        .iter()
+        .filter(|k| !KEX_EXTENSION_MARKERS.contains(k))
+        .copied()
+        .collect();
+    append_missing(&mut kex_list, LEGACY_KEX);
+    append_missing(
+        &mut kex_list,
+        &preferred
+            .kex
+            .iter()
+            .filter(|k| KEX_EXTENSION_MARKERS.contains(k))
+            .copied()
+            .collect::<Vec<_>>(),
+    );
+    preferred.kex = Cow::Owned(kex_list);
+
+    let mut cipher_list = preferred.cipher.to_vec();
+    append_missing(&mut cipher_list, LEGACY_CIPHERS);
+    preferred.cipher = Cow::Owned(cipher_list);
+
+    let mut mac_list = preferred.mac.to_vec();
+    append_missing(&mut mac_list, LEGACY_MACS);
+    preferred.mac = Cow::Owned(mac_list);
+
+    preferred
+}
+
+fn append_missing<T: Copy + PartialEq>(list: &mut Vec<T>, extra: &[T]) {
+    for item in extra {
+        if !list.contains(item) {
+            list.push(*item);
+        }
+    }
 }
 
 /// Progress payload emitted to the frontend during connection handshake.
@@ -58,6 +150,23 @@ pub struct SshClientHandler {
     /// handed to the tunnel task; when absent, such channels are rejected so
     /// a server can never push unsolicited connections into the client.
     pub forwarded_tcpip: Option<mpsc::UnboundedSender<ForwardedTcpip>>,
+    /// Used to tell the frontend when the server's host key has changed, so
+    /// it can offer to trust the new key. `None` stays silent.
+    pub app: Option<AppHandle>,
+}
+
+/// Emitted as `ssh-host-key-changed` when a server presents a different key
+/// than the one trusted for it. The connection is always refused; the
+/// frontend may let the user trust `new_fingerprint` and retry.
+#[derive(Debug, Clone, Serialize)]
+pub struct HostKeyChangedPayload {
+    pub address: String,
+    pub port: u16,
+    pub old_key_type: String,
+    pub old_fingerprint: String,
+    pub first_seen_at: String,
+    pub new_key_type: String,
+    pub new_fingerprint: String,
 }
 
 /// A connection arriving on a remote (-R) forward's server-side listener.
@@ -139,6 +248,22 @@ impl Handler for SshClientHandler {
             }
             Some(known) => {
                 // Key mismatch: potential MITM attack, server reinstall, or IP reuse.
+                // Refuse the connection; the user decides in the frontend
+                // whether to trust the new key for the next attempt.
+                if let Some(app) = &self.app {
+                    let _ = app.emit(
+                        "ssh-host-key-changed",
+                        HostKeyChangedPayload {
+                            address: self.address.clone(),
+                            port: self.port,
+                            old_key_type: known.key_type.clone(),
+                            old_fingerprint: known.fingerprint.clone(),
+                            first_seen_at: known.first_seen_at.clone(),
+                            new_key_type: key_type,
+                            new_fingerprint: fingerprint.clone(),
+                        },
+                    );
+                }
                 Err(anyhow::anyhow!(
                     "REMOTE HOST IDENTIFICATION HAS CHANGED for {}:{}! Server presented a key with fingerprint {} but the previously trusted key was {} (first trusted {}). This could indicate a man-in-the-middle attack, or the server may have been reinstalled. Remove the old entry from Known Hosts if you trust this change.",
                     self.address, self.port, fingerprint, known.fingerprint, known.first_seen_at
@@ -155,6 +280,14 @@ pub enum SshAuth {
         key: Arc<crate::sshkey::StoredKey>,
         passphrase: Option<String>,
     },
+    /// Authenticate with a key held by the local SSH agent (e.g. Bitwarden,
+    /// 1Password, or the system OpenSSH agent). No key material is read or
+    /// stored by Termimus; the agent only signs the login challenge.
+    Agent,
+    /// No stored credential (Quick Connect to an unsaved host): try the
+    /// local SSH agent if one is running, then ask the user for a password
+    /// or keyboard-interactive answers, like `ssh user@host` does.
+    Interactive,
 }
 
 #[derive(Clone)]
@@ -268,6 +401,144 @@ pub async fn authenticate_publickey_smart<H: russh::client::Handler>(
     }
 
     Ok(res)
+}
+
+/// Connect to the local SSH agent at the platform endpoint: the socket named
+/// by `SSH_AUTH_SOCK` on Unix (OpenSSH, Bitwarden, 1Password, ...). The
+/// stream is boxed so every platform yields the same client type.
+#[cfg(unix)]
+async fn connect_ssh_agent() -> Result<AgentClient<Box<dyn AgentStream + Send + Unpin>>, String> {
+    AgentClient::connect_env()
+        .await
+        .map(|client| client.dynamic())
+        .map_err(|e| format!("Could not connect to the SSH agent (SSH_AUTH_SOCK): {e}"))
+}
+
+/// Connect to the local SSH agent at the platform endpoint: the OpenSSH
+/// agent named pipe on Windows, which is what Bitwarden Desktop exposes.
+/// The stream is boxed so every platform yields the same client type.
+#[cfg(windows)]
+async fn connect_ssh_agent() -> Result<AgentClient<Box<dyn AgentStream + Send + Unpin>>, String> {
+    AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent")
+        .await
+        .map(|client| client.dynamic())
+        .map_err(|e| {
+            format!("Could not connect to the SSH agent (\\\\.\\pipe\\openssh-ssh-agent): {e}")
+        })
+}
+
+#[cfg(not(any(unix, windows)))]
+async fn connect_ssh_agent() -> Result<AgentClient<Box<dyn AgentStream + Send + Unpin>>, String> {
+    Err("SSH agent authentication is not supported on this platform".to_string())
+}
+
+/// The platform's SSH agent endpoint, for error messages: the socket named
+/// by `SSH_AUTH_SOCK` on Unix, the OpenSSH named pipe on Windows.
+#[cfg(unix)]
+fn agent_endpoint() -> String {
+    std::env::var("SSH_AUTH_SOCK").unwrap_or_else(|_| "(SSH_AUTH_SOCK unset)".to_string())
+}
+
+#[cfg(windows)]
+fn agent_endpoint() -> String {
+    r"\\.\pipe\openssh-ssh-agent".to_string()
+}
+
+#[cfg(not(any(unix, windows)))]
+fn agent_endpoint() -> String {
+    "(unsupported platform)".to_string()
+}
+
+/// Authenticate with a key held by the local SSH agent. Tries each identity
+/// the agent offers, in order, until the server accepts one — mirroring the
+/// publickey rejection behaviour of `authenticate_publickey_smart` (a
+/// rejected key with publickey still offered moves on to the next identity;
+/// a partial success, or publickey no longer offered, stops immediately so
+/// the keyboard-interactive fallback can proceed). The private key never
+/// leaves the agent; it only signs the login challenge.
+async fn authenticate_agent<H: russh::client::Handler>(
+    handle: &mut russh::client::Handle<H>,
+    username: &str,
+) -> Result<russh::client::AuthResult, String> {
+    let mut agent = connect_ssh_agent().await?;
+    let endpoint = agent_endpoint();
+    let identities = agent
+        .request_identities()
+        .await
+        .map_err(|e| format!("SSH agent error: {e}"))?;
+    if identities.is_empty() {
+        return Err(format!(
+            "SSH agent at {endpoint} has no identities (is the key unlocked in the agent?)"
+        ));
+    }
+
+    // Rejected outright = no partial success and the server still offers
+    // publickey. Anything else means the key was accepted or publickey is
+    // off the table, so stop trying further identities.
+    let key_rejected = |r: &AuthResult| {
+        matches!(r, AuthResult::Failure { remaining_methods, partial_success: false } if remaining_methods.contains(&MethodKind::PublicKey))
+    };
+
+    let mut last_failure: Option<AuthResult> = None;
+    // The agent's last refusal, if every identity declined to sign: kept so
+    // the final error can say why (e.g. agent locked, user denied the
+    // prompt) instead of only that every identity declined.
+    let mut last_error: Option<String> = None;
+    for identity in &identities {
+        // Same RSA hash negotiation as `authenticate_publickey_smart`.
+        let is_rsa = identity.public_key().algorithm().is_rsa();
+        let best_hash = if is_rsa {
+            match handle.best_supported_rsa_hash().await {
+                Ok(Some(hash)) => hash,
+                _ => Some(HashAlg::Sha512),
+            }
+        } else {
+            None
+        };
+
+        let res = match identity {
+            AgentIdentity::PublicKey { key, .. } => {
+                handle
+                    .authenticate_publickey_with(username, key.clone(), best_hash, &mut agent)
+                    .await
+            }
+            AgentIdentity::Certificate { certificate, .. } => {
+                handle
+                    .authenticate_certificate_with(username, certificate.clone(), best_hash, &mut agent)
+                    .await
+            }
+        };
+
+        match res {
+            Ok(AuthResult::Success) => return Ok(AuthResult::Success),
+            Ok(r) => {
+                if !key_rejected(&r) {
+                    return Ok(r);
+                }
+                last_failure = Some(r);
+            }
+            Err(e) => {
+                // The agent declined to sign with this identity: remember
+                // why and try the next one. A broken agent connection
+                // surfaces here too; trying the next identity is harmless
+                // and keeps the behaviour uniform.
+                last_error = Some(format!("{e}"));
+                continue;
+            }
+        }
+    }
+
+    match last_failure {
+        Some(r) => Ok(r),
+        None => Err(match last_error {
+            Some(e) => format!(
+                "SSH agent at {endpoint} declined to sign with every identity it holds (last error: {e})"
+            ),
+            None => format!(
+                "SSH agent at {endpoint} declined to sign with every identity it holds"
+            ),
+        }),
+    }
 }
 
 /// Keyboard-interactive prompts waiting for the user's answers, keyed by request id.
@@ -418,6 +689,17 @@ pub async fn authenticate<H: Handler>(
                 authenticate_publickey_smart(handle, username, key_pair).await?
             }
         }
+        SshAuth::Agent => authenticate_agent(handle, username).await?,
+        // An agent that is missing, empty or refuses to sign is not an
+        // error here: fall back to asking the user. `none` auth returns the
+        // methods the server offers.
+        SshAuth::Interactive => match authenticate_agent(handle, username).await {
+            Ok(res) => res,
+            Err(_) => handle
+                .authenticate_none(username)
+                .await
+                .map_err(|e| format!("Auth error: {e}"))?,
+        },
     };
 
     let (remaining, partial_success) = match first {
@@ -438,15 +720,34 @@ pub async fn authenticate<H: Handler>(
         SshAuth::PrivateKey { .. } => {
             "SSH key rejected by server (is its public key in authorized_keys?)".to_string()
         }
+        SshAuth::Agent if partial_success => {
+            "SSH agent key accepted, but the server requires another authentication method"
+                .to_string()
+        }
+        SshAuth::Agent => {
+            "SSH agent key rejected by server (is its public key in authorized_keys?)".to_string()
+        }
+        SshAuth::Interactive => {
+            "The server offers no password or keyboard-interactive login (it may require an SSH key)"
+                .to_string()
+        }
     };
     let Some(app) = app else { return Err(primary_rejected) };
-    if (using_security_key && !partial_success) || !remaining.contains(&MethodKind::KeyboardInteractive) {
+    // A rejected security key never falls back to another login method.
+    if using_security_key && !partial_success {
+        return Err(primary_rejected);
+    }
+    if !remaining.contains(&MethodKind::KeyboardInteractive) {
+        if matches!(auth, SshAuth::Interactive) && remaining.contains(&MethodKind::Password) {
+            return authenticate_prompted_password(handle, app, target, username).await;
+        }
         return Err(primary_rejected);
     }
 
     let mut stored_password = match auth {
         SshAuth::Password(p) => Some(p.clone()),
         SshAuth::PrivateKey { .. } => None,
+        SshAuth::Agent | SshAuth::Interactive => None,
     };
     let kbd_err = |e: russh::Error| format!("Keyboard-interactive auth error: {e}");
     let mut reply = handle
@@ -460,6 +761,17 @@ pub async fn authenticate<H: Handler>(
     loop {
         let (name, instructions, prompts) = match reply {
             KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            // Rejected before asking anything: the server offers
+            // keyboard-interactive but has nothing behind it (e.g. sshd
+            // without PAM). Like OpenSSH, fall back to `password` for a host
+            // with no stored credential.
+            KeyboardInteractiveAuthResponse::Failure { remaining_methods, partial_success: false }
+                if last_prompt.is_none()
+                    && matches!(auth, SshAuth::Interactive)
+                    && remaining_methods.contains(&MethodKind::Password) =>
+            {
+                return authenticate_prompted_password(handle, app, target, username).await;
+            }
             KeyboardInteractiveAuthResponse::Failure { .. } => {
                 return Err(kbd_failure_message(last_prompt.as_deref()))
             }
@@ -501,6 +813,59 @@ pub async fn authenticate<H: Handler>(
             .await
             .map_err(kbd_err)?;
     }
+}
+
+/// How many times an unsaved host's password may be retyped, like OpenSSH's
+/// default `NumberOfPasswordPrompts`.
+const PASSWORD_PROMPT_ATTEMPTS: usize = 3;
+
+/// `password` auth for a host with no stored password: ask the user through
+/// the same dialog as keyboard-interactive prompts, and let them retry a
+/// mistyped password.
+async fn authenticate_prompted_password<H: Handler>(
+    handle: &mut Handle<H>,
+    app: &AppHandle,
+    target: &str,
+    username: &str,
+) -> Result<(), String> {
+    for attempt in 0..PASSWORD_PROMPT_ATTEMPTS {
+        let instructions = if attempt == 0 {
+            String::new()
+        } else {
+            "Permission denied, please try again.".to_string()
+        };
+        let mut answers = ask_auth_prompt(
+            app,
+            AuthPromptPayload {
+                request_id: uuid::Uuid::new_v4().to_string(),
+                target: target.to_string(),
+                name: String::new(),
+                instructions,
+                security_key: None,
+                prompts: vec![AuthPromptField {
+                    prompt: "Password:".to_string(),
+                    echo: false,
+                }],
+            },
+        )
+        .await?;
+        let password = zeroize::Zeroizing::new(answers.pop().unwrap_or_default());
+        let res = handle
+            .authenticate_password(username, password.as_str())
+            .await
+            .map_err(|e| format!("Auth error: {e}"))?;
+        match res {
+            AuthResult::Success => return Ok(()),
+            AuthResult::Failure { partial_success: true, .. } => {
+                return Err(
+                    "Password accepted, but the server requires another authentication method"
+                        .to_string(),
+                )
+            }
+            AuthResult::Failure { .. } => {}
+        }
+    }
+    Err("Password rejected by server".to_string())
 }
 
 fn is_password_text(prompt: &str) -> bool {
@@ -667,7 +1032,7 @@ impl SessionManager {
                     s
                 }
                 Err(e) => {
-                    let msg = format!("Failed to reach Jump Host {}:{}: {e}", jump.address, jump.port);
+                    let msg = format!("Failed to reach Jump Host {}:{}: {}", jump.address, jump.port, describe_connect_error(&e));
                     emit_progress(1, "error", &msg, true);
                     return Err(msg);
                 }
@@ -681,6 +1046,7 @@ impl SessionManager {
                 port: jump.port,
                 db: db.clone(),
                 forwarded_tcpip: None,
+                app: Some(app.clone()),
             };
 
             let mut j_handle = match client::connect_stream(jump_config, jump_tcp, jump_handler).await {
@@ -733,7 +1099,7 @@ impl SessionManager {
                     s
                 }
                 Err(e) => {
-                    let msg = format!("Connection failed: {e}");
+                    let msg = format!("Connection failed: {}", describe_connect_error(&e));
                     emit_progress(1, "error", &msg, true);
                     return Err(msg);
                 }
@@ -750,6 +1116,7 @@ impl SessionManager {
             port,
             db: db.clone(),
             forwarded_tcpip: None,
+            app: Some(app.clone()),
         };
 
         let mut handle = match client::connect_stream(config, socket, handler).await {
@@ -1179,6 +1546,8 @@ pub async fn detect_os_via_exec(
             port,
             db: db.clone(),
             forwarded_tcpip: None,
+            // Background probe after a successful connect: stay silent.
+            app: None,
         };
         let mut handle = russh::client::connect(config, (address.as_str(), port), handler)
             .await
@@ -1233,6 +1602,20 @@ pub async fn detect_os_via_exec(
 mod tests {
     use tokio::io::{AsyncRead, AsyncWrite};
 
+    #[test]
+    fn local_network_hint_only_for_macos_ehostunreach() {
+        let msg = || "No route to host (os error 65)".to_string();
+        let hinted = super::with_local_network_hint(msg(), Some(65), true);
+        assert!(hinted.starts_with("No route to host (os error 65). "));
+        assert!(hinted.contains("Privacy & Security > Local Network"));
+
+        // Same errno on other platforms means something else (65 is ENOPKG on Linux).
+        assert_eq!(super::with_local_network_hint(msg(), Some(65), false), msg());
+        // Other macOS errors are left alone (61 = ECONNREFUSED).
+        assert_eq!(super::with_local_network_hint(msg(), Some(61), true), msg());
+        assert_eq!(super::with_local_network_hint(msg(), None, true), msg());
+    }
+
     fn _assert_stream<T: AsyncRead + AsyncWrite + Unpin + Send + 'static>() {}
 
     #[test]
@@ -1259,5 +1642,49 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), Some(vec!["123456".to_string()]));
         // A second answer (or an unknown id) must not be accepted.
         assert!(super::answer_auth_prompt("req-1", None).is_err());
+    }
+
+    #[test]
+    fn legacy_algorithms_follow_modern_defaults() {
+        let default = russh::Preferred::DEFAULT;
+        let preferred = super::with_legacy_algorithms(default.clone());
+
+        // Modern defaults keep their position at the front of every list.
+        let modern_kex: Vec<_> = default
+            .kex
+            .iter()
+            .filter(|k| !super::KEX_EXTENSION_MARKERS.contains(k))
+            .copied()
+            .collect();
+        assert_eq!(&preferred.kex[..modern_kex.len()], &modern_kex[..]);
+        assert_eq!(&preferred.cipher[..default.cipher.len()], &default.cipher[..]);
+        assert_eq!(&preferred.mac[..default.mac.len()], &default.mac[..]);
+
+        for k in super::LEGACY_KEX {
+            assert!(preferred.kex.contains(k), "missing legacy kex {k:?}");
+        }
+        for c in super::LEGACY_CIPHERS {
+            assert!(preferred.cipher.contains(c), "missing legacy cipher {c:?}");
+        }
+        for m in super::LEGACY_MACS {
+            assert!(preferred.mac.contains(m), "missing legacy mac {m:?}");
+        }
+    }
+
+    #[test]
+    fn kex_extension_markers_stay_last() {
+        let preferred = super::with_legacy_algorithms(russh::Preferred::DEFAULT);
+        let first_marker = preferred
+            .kex
+            .iter()
+            .position(|k| super::KEX_EXTENSION_MARKERS.contains(k))
+            .expect("default kex list carries extension markers");
+        assert!(preferred.kex[first_marker..]
+            .iter()
+            .all(|k| super::KEX_EXTENSION_MARKERS.contains(k)));
+        // Strict-kex (Terrapin mitigation) must still be advertised.
+        assert!(preferred
+            .kex
+            .contains(&russh::kex::EXTENSION_OPENSSH_STRICT_KEX_AS_CLIENT));
     }
 }

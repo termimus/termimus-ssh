@@ -71,13 +71,19 @@ impl SftpManager {
             port,
             db,
             forwarded_tcpip: None,
+            app: Some(app.clone()),
         };
         let socket = match tokio::net::TcpStream::connect((address.as_str(), port)).await {
             Ok(s) => {
                 crate::ssh::configure_tcp_stream(&s);
                 s
             }
-            Err(e) => return Err(format!("SFTP TCP connection failed: {e}")),
+            Err(e) => {
+                return Err(format!(
+                    "SFTP TCP connection failed: {}",
+                    crate::ssh::describe_connect_error(&e)
+                ))
+            }
         };
         let mut handle = client::connect_stream(config, socket, handler)
             .await

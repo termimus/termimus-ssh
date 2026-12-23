@@ -72,14 +72,14 @@ export function GeneralTab() {
                 </h4>
                 {hasUpdate && (
                   <span className="rounded bg-[var(--primary)]/15 px-2 py-0.5 text-[10px] font-mono font-semibold text-[var(--primary)] border border-[var(--primary)]/30 animate-pulse">
-                    NEW
+                    {t("settings.general.newUpdateBadge")}
                   </span>
                 )}
               </div>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 {hasUpdate
-                  ? `Version v${latestVersion} is available. You are currently on v${currentVersion}.`
-                  : `You are currently running the latest release (v${currentVersion}).`}
+                  ? t("settings.general.updateVersionDetails", { latestVersion, currentVersion })
+                  : t("settings.general.latestVersionDetails", { currentVersion })}
               </p>
             </div>
           </div>
@@ -91,7 +91,7 @@ export function GeneralTab() {
                 className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary)]/90 transition-colors cursor-pointer"
               >
                 <ArrowUpCircle size={13} />
-                Download Update
+                {t("settings.general.downloadUpdate")}
               </button>
             )}
             <button

@@ -36,6 +36,7 @@ import {
 } from "../../stores/useSettingsStore";
 import { CustomSelect } from "../ui/CustomSelect";
 import { api } from "../../lib/api";
+import { useSyncStore } from "../../stores/useSyncStore";
 
 type SettingsTab = "general" | "security" | "terminal" | "sync" | "ai" | "known_hosts" | "backup";
 
@@ -311,7 +312,7 @@ function SecurityVaultTab() {
         </div>
 
         <div className="divide-y divide-[var(--border)] text-xs">
-          {/* A. Biometric (Touch ID) Authentication */}
+          {/* A. Biometric (Touch ID / Windows Hello) Authentication */}
           <div className="p-5 flex items-start justify-between gap-6">
             <div className="space-y-1">
               <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
@@ -589,6 +590,10 @@ function ChangePasswordModal({ onClose }: { onClose: () => void }) {
     setSubmitting(true);
     try {
       await api.changeVaultPassword(oldPassword, newPassword);
+      // The vault was re-salted and every credential re-encrypted: push right
+      // away so other devices see the new vault (and pause instead of merging
+      // stale ciphertext) as soon as possible. No-op when auto-sync is off.
+      useSyncStore.getState().triggerAutoPush(0);
       setSuccess(true);
       setTimeout(() => {
         onClose();

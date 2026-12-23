@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
+import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { listen } from "@tauri-apps/api/event";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useTranslation } from "react-i18next";
@@ -19,15 +20,21 @@ import {
   Search,
   Sparkles,
 } from "lucide-react";
-import { api } from "../../lib/api";
-import { useSessionStore } from "../../stores/useSessionStore";
+import { api, type Host } from "../../lib/api";
+import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useHostStore } from "../../stores/useHostStore";
+import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useTerminalThemeStore } from "../../stores/useTerminalThemeStore";
 import {
   applyTerminalAppearance,
   getTerminalTheme,
 } from "../../lib/terminalThemes";
-import { TerminalHighlighter } from "../../lib/terminalHighlighter";
+import {
+  TerminalHighlighter,
+  resumePausedRulesOnSettingsChange,
+} from "../../lib/highlight/TerminalHighlighter";
+import { getMatcher } from "../../lib/highlight/matcherClient";
+import { DEFAULT_PROFILE_ID } from "../../lib/highlight/builtins";
 import { findPaneContainingTab } from "../../lib/layoutTree";
 import { ConnectionProgress, ConnectionLog } from "./ConnectionProgress";
 import { TerminalSearchBar } from "./TerminalSearchBar";
@@ -67,6 +74,8 @@ interface TerminalSessionEntry {
   hasConnected: boolean;
   unlistenFns: Array<() => void>;
   dataDisposable: { dispose: () => void };
+  /** Listener for OSC 0/2 title changes, surfaced on the tab (see setSessionTitle). */
+  titleDisposable: { dispose: () => void };
   lastSize: { cols: number; rows: number };
   lastPixelSize?: { width: number; height: number };
   // Keyword highlighting (decoration overlays — never touches the buffer).
@@ -82,6 +91,10 @@ interface TerminalSessionEntry {
 // Keeps active SSH sessions, PTY streams, and terminal buffers alive across
 // React layout reconciliations (splitting, moving tabs, un-splitting, resizing).
 const terminalPool = new Map<string, TerminalSessionEntry>();
+
+// App-wide, for the app's lifetime: any change to the highlight settings
+// resumes rules the matcher paused.
+resumePausedRulesOnSettingsChange(useTerminalThemeStore, getMatcher());
 
 /**
  * Extracts the last N lines from the active buffer of a pooled terminal session.
@@ -212,8 +225,8 @@ async function runInlineAi(sessionId: string, query: string) {
   }
 
   // From here on everything up to generateCommand() is synchronous, so the
-  // generate slot is claimed before any other request can start.
-  if (useAiStore.getState().isGenerating) {
+  // session's generate slot is claimed before any other request can start.
+  if (useAiStore.getState().isBusy(sessionId, "generate")) {
     ai.setInline(sessionId, { status: "error", prompt: query, message: aiBusyMessage() });
     return;
   }
@@ -223,7 +236,7 @@ async function runInlineAi(sessionId: string, query: string) {
   const context = getTerminalBufferSlice(sessionId, 51).split("\n").slice(0, -1).join("\n");
   const outcome = await useAiStore
     .getState()
-    .generateCommand(buildAiRequest(sessionId, query, context));
+    .generateCommand(sessionId, buildAiRequest(sessionId, query, context));
   const result = outcome.value;
 
   const st = useAiStore.getState();
@@ -435,6 +448,38 @@ function adjustTerminalFontSize(
   }
 }
 
+// Select-to-copy: when enabled in Settings, selecting text copies it to the
+// clipboard once the selection settles (debounced, so a drag writes once
+// instead of once per intermediate selection) and shows the same toast as a
+// manual copy. The setting is read live so toggling it applies immediately.
+// Terminals are pooled and outlive the component, so this is re-bound on every
+// mount (like the shortcuts) to keep the toast callback pointing at the
+// mounted view.
+const selectToCopyBindings = new WeakMap<Terminal, { dispose: () => void }>();
+
+function bindSelectToCopy(term: Terminal, onCopyNotify?: (msg: string) => void) {
+  selectToCopyBindings.get(term)?.dispose();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const listener = term.onSelectionChange(() => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!useSettingsStore.getState().selectToCopyPaste) return;
+    if (!term.getSelection()) return;
+    timer = setTimeout(() => {
+      timer = null;
+      void handleCopyFromTerminal(term, onCopyNotify);
+    }, 200);
+  });
+  selectToCopyBindings.set(term, {
+    dispose: () => {
+      if (timer) clearTimeout(timer);
+      listener.dispose();
+    },
+  });
+}
+
 function bindTerminalShortcuts(
   term: Terminal,
   fitAddon: FitAddon,
@@ -456,7 +501,7 @@ function bindTerminalShortcuts(
       useAiStore.getState().inline[targetSessionId]?.status === "generating"
     ) {
       event.preventDefault();
-      void useAiStore.getState().cancelInFlight("generate");
+      void useAiStore.getState().cancelInFlight(targetSessionId, "generate");
       return false;
     }
 
@@ -607,6 +652,12 @@ export function disposeTerminalSession(sessionId: string) {
     // ignore
   }
 
+  try {
+    entry.titleDisposable.dispose();
+  } catch {
+    // ignore
+  }
+
   entry.unlistenFns.forEach((fn) => {
     try {
       fn();
@@ -652,6 +703,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
   const host = useHostStore((s) => s.hosts.find((h) => h.id === hostId));
   const tab = useSessionStore((s) => s.tabs.find((t) => t.id === sessionId));
   const isLocal = sessionId.startsWith("local-") || Boolean(tab?.isLocal);
+  const adhoc = tab?.adhoc;
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [logs, setLogs] = useState<ConnectionLog[]>(
@@ -689,6 +741,15 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    // When select-to-copy / right-click-to-paste is on, right-click pastes
+    // directly instead of opening the menu. Uses the same debounced paste
+    // path as Ctrl+Shift+V / the menu's Paste action.
+    if (useSettingsStore.getState().selectToCopyPaste) {
+      if (termRef.current) {
+        void safePasteToTerminal(termRef.current);
+      }
+      return;
+    }
     const hasSel = Boolean(termRef.current?.hasSelection());
     const x = Math.min(e.clientX, window.innerWidth - 220);
     const y = Math.min(e.clientY, window.innerHeight - 380);
@@ -709,6 +770,26 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     };
   }, [contextMenu]);
 
+  // The host a split of this session connects to: the saved host, or for a
+  // Quick Connect session to an unsaved host, the same ad-hoc target.
+  const splitTargetHost = (): Host | undefined => {
+    const saved = useHostStore.getState().hosts.find((h) => h.id === hostId);
+    if (saved || !tab?.adhoc) return saved;
+    const { address, port, username } = tab.adhoc;
+    const now = new Date().toISOString();
+    return {
+      id: `${ADHOC_HOST_PREFIX}${Date.now()}`,
+      label: `${username}@${address}`,
+      address,
+      port,
+      username,
+      auth_method: "password",
+      tags: ["quick"],
+      created_at: now,
+      updated_at: now,
+    };
+  };
+
   const handleSplitRight = () => {
     const { rootPane, splitPane, openSessionInSplit, openLocalSessionInSplit } = useSessionStore.getState();
     if (!rootPane) return;
@@ -724,8 +805,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       openLocalSessionInSplit(pane.id, "row", "second");
       return;
     }
-    const hosts = useHostStore.getState().hosts;
-    const targetHost = hosts.find((h) => h.id === hostId);
+    const targetHost = splitTargetHost();
     if (targetHost) {
       openSessionInSplit(targetHost, pane.id, "row", "second");
     }
@@ -746,8 +826,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       openLocalSessionInSplit(pane.id, "column", "second");
       return;
     }
-    const hosts = useHostStore.getState().hosts;
-    const targetHost = hosts.find((h) => h.id === hostId);
+    const targetHost = splitTargetHost();
     if (targetHost) {
       openSessionInSplit(targetHost, pane.id, "column", "second");
     }
@@ -777,7 +856,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
       const initialLog: ConnectionLog = {
         step: 1,
-        message: `Initiating connection to ${host?.address || "server"}...`,
+        message: `Initiating connection to ${host?.address || adhoc?.address || "server"}...`,
         timestamp: new Date().toISOString(),
         isError: false,
       };
@@ -795,8 +874,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       setCurrentStep(1);
       setLogs([initialLog]);
 
-      api
-        .connectSsh(hostId, sessionId, cols, rows)
+      const connect = adhoc
+        ? api.connectSshAdhoc(sessionId, adhoc, cols, rows)
+        : api.connectSsh(hostId, sessionId, cols, rows);
+      connect
         .then(() => {
           const entry = terminalPool.get(sessionId);
           if (entry) {
@@ -820,7 +901,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
           termRef.current?.write(`\r\n\x1b[31mFailed to connect: ${errStr}\x1b[0m\r\n`);
         });
     },
-    [hostId, sessionId, host, setConnected, setError, isLocal]
+    [hostId, sessionId, host, adhoc, setConnected, setError, isLocal]
   );
 
   useEffect(() => {
@@ -843,6 +924,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         () => setIsSearchOpen(true),
         () => handleCopilotShortcut(sessionId)
       );
+      bindSelectToCopy(entry.term, showCopyToast);
 
       if (entry.element.parentElement !== containerRef.current) {
         containerRef.current.appendChild(entry.element);
@@ -875,6 +957,13 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
       const fitAddon = new FitAddon();
       term.loadAddon(fitAddon);
+
+      // Unicode 11 character widths, matching what remote shells (glibc
+      // wcwidth) assume. With xterm's default Unicode 6 table, emoji such as
+      // the ⚡ in zsh's agnoster root prompt take 1 cell here but 2 in zsh,
+      // which shifts the cursor and garbles line editing on that prompt.
+      term.loadAddon(new Unicode11Addon());
+      term.unicode.activeVersion = "11";
 
       const searchAddon = new SearchAddon({
         highlightLimit: 2000,
@@ -942,6 +1031,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         () => setIsSearchOpen(true),
         () => handleCopilotShortcut(sessionId)
       );
+      bindSelectToCopy(term, showCopyToast);
 
       // Keystroke forwarding (supports broadcast to interconnected split panes)
       const dataDisposable = term.onData((data) => {
@@ -959,6 +1049,14 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
             : api.writeSsh;
           writeFn(tid, bytes).catch((e) => console.error("terminal write failed:", e));
         }
+      });
+
+      // Surface the terminal title (OSC 0/2) on the tab in the top header.
+      // Programs that show live status only in the title (e.g. a capture
+      // count) would otherwise be invisible; the tab falls back to the
+      // host label when no title is set.
+      const titleDisposable = term.onTitleChange((title) => {
+        useSessionStore.getState().setSessionTitle(sessionId, title);
       });
 
       // Stream listeners
@@ -1019,6 +1117,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         hasConnected: false,
         unlistenFns,
         dataDisposable,
+        titleDisposable,
         lastSize: { cols: initialCols, rows: initialRows },
         lastPixelSize: {
           width: containerRef.current.clientWidth,
@@ -1033,7 +1132,8 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       const highlighter = new TerminalHighlighter(term, () => {
         const s = useTerminalThemeStore.getState();
         return {
-          enabled: s.highlight,
+          settings: s.highlight,
+          profileId: DEFAULT_PROFILE_ID,
           colors: getTerminalTheme(s.themeId).semantic,
         };
       });

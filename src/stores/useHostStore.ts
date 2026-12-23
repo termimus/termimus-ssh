@@ -15,6 +15,8 @@ interface HostState {
 
   isFolderModalOpen: boolean;
   editingFolder: Folder | null;
+  /** Parent preselected when creating a group from inside another group. */
+  defaultParentFolderId: string | null;
 
   refresh: () => Promise<void>;
   updateHostOsIcon: (hostId: string, osIcon: string) => void;
@@ -31,7 +33,7 @@ interface HostState {
   openEditModal: (host: Host) => void;
   closeHostModal: () => void;
 
-  openCreateFolderModal: () => void;
+  openCreateFolderModal: (parentId?: string) => void;
   openEditFolderModal: (folder: Folder) => void;
   closeFolderModal: () => void;
 }
@@ -49,6 +51,7 @@ export const useHostStore = create<HostState>((set, get) => ({
 
   isFolderModalOpen: false,
   editingFolder: null,
+  defaultParentFolderId: null,
 
   refresh: async () => {
     if (get().hosts.length === 0 && get().folders.length === 0) {
@@ -118,9 +121,12 @@ export const useHostStore = create<HostState>((set, get) => ({
   closeHostModal: () =>
     set({ isHostModalOpen: false, editingHost: null, templateHost: null, defaultFolderId: null }),
 
-  openCreateFolderModal: () => set({ isFolderModalOpen: true, editingFolder: null }),
-  openEditFolderModal: (folder) => set({ isFolderModalOpen: true, editingFolder: folder }),
-  closeFolderModal: () => set({ isFolderModalOpen: false, editingFolder: null }),
+  openCreateFolderModal: (parentId?: string) =>
+    set({ isFolderModalOpen: true, editingFolder: null, defaultParentFolderId: parentId ?? null }),
+  openEditFolderModal: (folder) =>
+    set({ isFolderModalOpen: true, editingFolder: folder, defaultParentFolderId: null }),
+  closeFolderModal: () =>
+    set({ isFolderModalOpen: false, editingFolder: null, defaultParentFolderId: null }),
 }));
 
 // Subscribe to OS detection events emitted by the Rust backend after
