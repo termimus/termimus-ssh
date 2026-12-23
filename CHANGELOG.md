@@ -62,6 +62,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
   instead of failing with "Host not found". Termimus uses your SSH agent if
   one is running and otherwise asks for the password. (#99, closes #94)
+- **SFTP browser on Windows: other drives** — the local pane now has a drive
+  picker next to the path, so you can browse and transfer files on D:, USB
+  sticks and mapped network drives instead of only C:. Going up now stops at
+  the root of the current drive. (closes #103)
 
 ### Security
 

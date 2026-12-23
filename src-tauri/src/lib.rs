@@ -89,6 +89,7 @@ pub fn run() {
             commands::sftp_write_file,
             commands::sftp_stat_many,
             commands::local_home_dir,
+            commands::local_drives,
             commands::local_list,
             commands::local_mkdir,
             commands::local_delete,

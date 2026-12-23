@@ -1264,6 +1264,11 @@ pub fn local_home_dir() -> String {
 }
 
 #[tauri::command]
+pub fn local_drives() -> Vec<String> {
+    sftp::list_local_drives()
+}
+
+#[tauri::command]
 pub async fn local_list(path: Option<String>) -> Result<Vec<FileEntry>, String> {
     let p = match path {
         Some(s) if !s.trim().is_empty() => Path::new(&s).to_path_buf(),

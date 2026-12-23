@@ -38,6 +38,7 @@ export const sftpRu = {
   filterTooltip: "Фильтровать файлы",
   clearFilter: "Сбросить фильтр",
   goUp: "На уровень выше",
+  drive: "Диск",
   folderNamePlaceholder: "Имя папки…",
   create: "Создать",
   loadingFiles: "Загрузка файлов…",

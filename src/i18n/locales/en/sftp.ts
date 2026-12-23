@@ -38,6 +38,7 @@ export const sftpEn = {
   filterTooltip: "Filter files",
   clearFilter: "Clear filter",
   goUp: "Go up",
+  drive: "Drive",
   folderNamePlaceholder: "Folder name...",
   create: "Create",
   loadingFiles: "Loading files...",

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, FileEntry, Host } from "../lib/api";
-import { parentPath } from "../lib/format";
+import { baseName, joinPath, parentPath } from "../lib/format";
 
 export type SftpPane = "left" | "right";
 export type SftpSourceType = "local" | "remote";
@@ -81,10 +81,6 @@ interface PaneEndpoint {
 
 // Guard against symlink loops / pathological trees during recursive scans
 const MAX_TRAVERSAL_DEPTH = 32;
-
-const joinPath = (dir: string, name: string) => `${dir.replace(/\/+$/, "")}/${name}`;
-
-const baseName = (path: string) => path.split("/").filter(Boolean).pop() ?? "";
 
 /** A listed entry name must be a single path component, or joining it onto the
  *  destination could escape the target dir (e.g. a hostile server's "../x"). */
@@ -245,7 +241,7 @@ async function resolveTransferConflicts(
 
   const ignoredPrefixes = Object.entries(decisions)
     .filter(([, d]) => d === "ignore")
-    .map(([key]) => `${key.replace(/\/+$/, "")}/`);
+    .map(([key]) => joinPath(key, ""));
   const isIgnored = (dest: string) =>
     decisions[dest] === "ignore" || ignoredPrefixes.some((p) => dest.startsWith(p));
 
@@ -932,16 +928,16 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
       if (isLeft) {
         if (leftSourceType === "local") {
-          const target = `${leftPath.replace(/\/$/, "")}/${name}`;
+          const target = joinPath(leftPath, name);
           await api.mkdirLocal(target);
         } else if (leftSessionId) {
-          const target = `${leftPath.replace(/\/$/, "")}/${name}`;
+          const target = joinPath(leftPath, name);
           await api.mkdirSftp(leftSessionId, target);
         }
         await navigatePane("left", leftPath);
       } else {
         if (!rightSessionId) return;
-        const target = `${rightPath.replace(/\/$/, "")}/${name}`;
+        const target = joinPath(rightPath, name);
         await api.mkdirSftp(rightSessionId, target);
         await navigatePane("right", rightPath);
       }
@@ -1046,7 +1042,7 @@ export const useSftpStore = create<SftpState>((set, get) => {
 
       decisions[item.key] = action;
       if (action === "ignore" && item.isDir) {
-        const prefix = `${item.key.replace(/\/+$/, "")}/`;
+        const prefix = joinPath(item.key, "");
         for (const q of queue.items) {
           if (q.key.startsWith(prefix)) decisions[q.key] = "ignore";
         }
