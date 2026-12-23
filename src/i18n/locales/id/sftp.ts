@@ -40,6 +40,7 @@ export const sftpId: typeof sftpEn = {
   filterTooltip: "Saring berkas",
   clearFilter: "Bersihkan saringan",
   goUp: "Ke atas",
+  drive: "Drive",
   folderNamePlaceholder: "Nama folder...",
   create: "Buat",
   loadingFiles: "Memuat berkas...",

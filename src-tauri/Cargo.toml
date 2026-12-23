@@ -58,11 +58,13 @@ objc2-foundation = { version = "0.3", features = ["NSString"] }
 block2 = "0.6"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-# Windows Hello (UserConsentVerifier) via WinRT. Only the Security_Credentials_UI
-# API surface plus the WinRT apartment initialiser are enabled.
+# Windows Hello (UserConsentVerifier) via WinRT: the Security_Credentials_UI
+# API surface plus the WinRT apartment initialiser. Win32_Storage_FileSystem is
+# for listing drives in the SFTP browser.
 windows = { version = "0.62", features = [
     "Security_Credentials_UI",
     "Foundation",
+    "Win32_Storage_FileSystem",
     "Win32_System_WinRT",
 ] }
 

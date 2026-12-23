@@ -89,7 +89,7 @@ impl SftpManager {
             .await
             .map_err(|e| format!("SFTP SSH connection failed: {e}"))?;
 
-        let target = format!("{username}@{address}");
+        let target = crate::ssh::auth_target(&username, &address, port);
         crate::ssh::authenticate(&mut handle, Some(&app), &target, &username, &auth).await?;
 
         let channel = handle
@@ -552,6 +552,34 @@ pub fn get_user_home() -> String {
         .unwrap_or_else(|| "/".to_string())
 }
 
+/// Root paths (`C:\`, `D:\`, ...) of the drives on this machine. Empty on
+/// systems without drive letters.
+///
+/// Only asks Windows which letters are assigned and never touches the drives,
+/// so a disconnected network drive cannot stall it and an empty card reader
+/// cannot trigger an "insert a disk" prompt.
+pub fn list_local_drives() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        drive_roots(unsafe { windows::Win32::Storage::FileSystem::GetLogicalDrives() })
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Decode a `GetLogicalDrives` bitmask, where bit 0 is `A:`. The trailing
+/// backslash matters: a bare `D:` means the current directory of that drive.
+#[cfg(any(windows, test))]
+fn drive_roots(mask: u32) -> Vec<String> {
+    ('A'..='Z')
+        .enumerate()
+        .filter(|(bit, _)| mask & (1 << bit) != 0)
+        .map(|(_, letter)| format!("{letter}:\\"))
+        .collect()
+}
+
 /// Stat each path for the transfer-conflict check; missing paths map to `None`.
 pub fn stat_local_paths(paths: &[String]) -> Result<Vec<Option<FileEntry>>, String> {
     Ok(paths
@@ -588,4 +616,31 @@ pub fn read_local_text_file(path: &Path) -> Result<String, String> {
 
 pub fn write_local_text_file(path: &Path, content: &str) -> Result<(), String> {
     fs::write(path, content).map_err(|e| format!("Cannot write to local file: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drive_roots_decodes_the_bitmask() {
+        assert!(drive_roots(0).is_empty());
+        assert_eq!(drive_roots(0b1100), ["C:\\", "D:\\"]);
+        assert_eq!(drive_roots(1 | 1 << 25), ["A:\\", "Z:\\"]);
+        assert_eq!(drive_roots(u32::MAX).len(), 26);
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn no_drives_without_drive_letters() {
+        assert!(list_local_drives().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn system_drive_is_listed_and_readable() {
+        let system = format!("{}\\", std::env::var("SystemDrive").unwrap().to_uppercase());
+        assert!(list_local_drives().contains(&system));
+        assert!(!list_local_directory(Path::new(&system)).unwrap().is_empty());
+    }
 }

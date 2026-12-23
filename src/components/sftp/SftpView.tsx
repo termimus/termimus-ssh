@@ -16,7 +16,7 @@ import { FilePane } from "./FilePane";
 import { FileEditorModal } from "./FileEditorModal";
 import { TransferConflictModal } from "./TransferConflictModal";
 import { TransferProgressOverlay } from "./TransferProgressOverlay";
-import { FileEntry } from "../../lib/api";
+import { api, FileEntry } from "../../lib/api";
 import { CustomSelect } from "../ui/CustomSelect";
 
 function getTransferButtonTitle(
@@ -259,6 +259,14 @@ export function SftpView() {
   }, [initLocal]);
 
   const leftIsRemote = leftSourceType === "remote";
+
+  // Re-read after every local listing so a drive plugged in later shows up on Refresh
+  const [localDrives, setLocalDrives] = useState<string[]>([]);
+  useEffect(() => {
+    if (leftIsRemote || leftLoading) return;
+    api.listLocalDrives().then(setLocalDrives).catch(() => {});
+  }, [leftIsRemote, leftLoading]);
+
   const rightIsRemote = true;
   const isCloudToCloud = leftIsRemote && Boolean(rightSessionId);
 
@@ -373,6 +381,7 @@ export function SftpView() {
         <FilePane
           headerLeft={leftHeaderSelector}
           path={leftPath}
+          drives={leftIsRemote ? undefined : localDrives}
           entries={leftEntries}
           loading={leftLoading}
           selectedFiles={selectedLeftFiles}

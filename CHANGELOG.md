@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Known Hosts. The connection is still refused until you choose; press Retry
   after trusting the new key. (#100)
 
+- **Import hosts from a file** — Hosts → Import adds many hosts at once from
+  a CSV file, a plain list with one `user@host:port` per line, or your
+  `~/.ssh/config` (Host aliases with HostName, User, Port and ProxyJump). A preview
+  shows every row first, missing groups (such as `Prod/DB`) are created, and
+  hosts that already exist can be skipped or updated. Passwords are never
+  imported (you are asked for them when connecting); keys are linked by their Keychain name. A CSV template with
+  examples can be downloaded from the dialog. (#102, part of #87)
+
 ### Changed
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent
@@ -42,6 +50,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeatedly takes too long is paused instead of slowing the app, and
   Settings marks it with a Resume button; Settings also says when
   highlighting cannot run at all. (#93)
+- **Hosts without a saved password** — a host set to Password login with
+  the password field left empty, such as an imported host, no longer fails
+  with "No password configured". Like `ssh user@host`, Termimus uses your SSH
+  agent if one is running and otherwise asks for the password (or 2FA code)
+  when connecting, for terminals, SFTP, tunnels and jump hosts. Clearing the
+  password of a saved host now removes it. (#108, part of #87)
 
 ### Fixed
 
@@ -62,6 +76,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `user@203.0.113.10` or `[2001:db8::1]:2222` in Quick Connect now connects
   instead of failing with "Host not found". Termimus uses your SSH agent if
   one is running and otherwise asks for the password. (#99, closes #94)
+- **SFTP browser on Windows: other drives** — the local pane now has a drive
+  picker next to the path, so you can browse and transfer files on D:, USB
+  sticks and mapped network drives instead of only C:. Going up now stops at
+  the root of the current drive. (#107, closes #103)
+- **Copying from terminal apps over SSH** — full-screen apps such as OpenCode,
+  vim and tmux can now put text on your clipboard from the remote session, so
+  choosing Copy inside the app actually reaches your computer. (#106, closes #104)
+- **Shift+Enter in terminal apps over SSH** — pressing Shift+Enter (and
+  Ctrl+Enter or Alt+Enter) inside apps like OpenCode now inserts a new line
+  instead of submitting the prompt, the same way it does in dedicated
+  terminals. (#106, closes #105)
 
 ### Security
 

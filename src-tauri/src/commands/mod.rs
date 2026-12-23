@@ -372,6 +372,18 @@ pub fn host_list(state: State<AppState>) -> Result<Vec<Host>, String> {
     state.db.list_hosts().map_err(|e| e.to_string())
 }
 
+/// The credential an edited host keeps when the form gave no new one: the
+/// saved credential, unless the password was `cleared` or it is of another
+/// kind than the login method (a private key must never be sent as a password).
+fn kept_credential(db: &Database, existing: &Host, auth_method: &str, cleared: bool) -> Result<Option<String>, String> {
+    let Some(id) = &existing.credential_id else { return Ok(None) };
+    if auth_method == "agent" {
+        return Ok(Some(id.clone()));
+    }
+    let kind = db.get_credential(id).map_err(|e| e.to_string())?.map(|c| c.kind);
+    Ok((!cleared && kind.as_deref() == Some(auth_method)).then(|| id.clone()))
+}
+
 #[tauri::command]
 pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<String>) -> Result<Host, String> {
     let now = Utc::now().to_rfc3339();
@@ -381,6 +393,10 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
     // A Keychain item was picked from the dropdown — link directly to it,
     // no new anonymous credential needed.
     let mut credential_id = input.credential_id;
+    // An empty password (rather than none) means the field was cleared: the
+    // user wants to be asked when connecting.
+    let password_cleared =
+        input.auth_method == "password" && input.secret.as_deref().is_some_and(|s| s.trim().is_empty());
 
     if credential_id.is_none() {
         if let Some(secret) = input.secret {
@@ -437,7 +453,7 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
 
     if credential_id.is_none() {
         if let Some(h) = &existing {
-            credential_id = h.credential_id.clone();
+            credential_id = kept_credential(&state.db, h, &input.auth_method, password_cleared)?;
         }
     }
 
@@ -467,6 +483,16 @@ pub fn host_save(state: State<AppState>, input: HostInput, host_id: Option<Strin
     };
 
     state.db.save_host(&host).map_err(|e| e.to_string())?;
+
+    // A cleared one-off password belongs to this host only: remove it.
+    if password_cleared && host.credential_id.is_none() {
+        if let Some(old_id) = existing.and_then(|h| h.credential_id) {
+            let old = state.db.get_credential(&old_id).map_err(|e| e.to_string())?;
+            if old.is_some_and(|c| c.name.is_empty() && c.kind == "password") {
+                state.db.delete_credential(&old_id).map_err(|e| e.to_string())?;
+            }
+        }
+    }
     Ok(host)
 }
 
@@ -518,21 +544,24 @@ pub fn folder_delete(state: State<AppState>, id: String) -> Result<(), String> {
 fn resolve_host_auth(state: &AppState, host: &Host) -> Result<SshAuth, String> {
     match host.auth_method.as_str() {
         "password" => {
-            let secret = if let Some(cred_id) = &host.credential_id {
-                let cred = state
-                    .db
-                    .get_credential(cred_id)
-                    .map_err(|e| e.to_string())?
-                    .ok_or_else(|| "Credential record not found".to_string())?;
-                let bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
-                String::from_utf8(bytes).map_err(|e| format!("Invalid utf-8 password: {e}"))?
-            } else {
-                return Err("No password configured for this host".to_string());
+            // No stored password (e.g. an imported host, or the field was
+            // left empty): log in like `ssh user@host`, with the SSH agent
+            // if one is running, otherwise by asking the user.
+            let Some(cred_id) = &host.credential_id else {
+                return Ok(SshAuth::Interactive);
             };
+            let cred = state
+                .db
+                .get_credential(cred_id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "Credential record not found".to_string())?;
+            let bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
+            let secret =
+                String::from_utf8(bytes).map_err(|e| format!("Invalid utf-8 password: {e}"))?;
             Ok(SshAuth::Password(secret))
         }
         "private_key" => {
-            let (key, passphrase) = if let Some(cred_id) = &host.credential_id {
+            let (pem, passphrase) = if let Some(cred_id) = &host.credential_id {
                 let cred = state
                     .db
                     .get_credential(cred_id)
@@ -547,10 +576,9 @@ fn resolve_host_auth(state: &AppState, host: &Host) -> Result<SshAuth, String> {
                 }
 
                 let pem_bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
-                let pem_str = String::from_utf8(pem_bytes).map_err(|_| "Invalid UTF-8 SSH key".to_string())?;
-                let key = crate::sshkey::StoredKey::decode(pem_str)?;
+                let pem_str = String::from_utf8(pem_bytes).map_err(|e| format!("Invalid utf-8 PEM: {e}"))?;
 
-                if crate::sshkey::is_public_key_text(&key.pem) {
+                if crate::sshkey::is_public_key_text(&pem_str) {
                     return Err("The configured key is an OpenSSH Public Key (starts with ssh-rsa/ssh-ed25519). SSH client login requires the Private Key (starts with '-----BEGIN ... PRIVATE KEY-----'), not the public key.".to_string());
                 }
 
@@ -561,11 +589,11 @@ fn resolve_host_auth(state: &AppState, host: &Host) -> Result<SshAuth, String> {
                     }
                     _ => None,
                 };
-                (Arc::new(key), pp)
+                (pem_str, pp)
             } else {
                 return Err("No private key configured for this host".to_string());
             };
-            Ok(SshAuth::PrivateKey { key, passphrase })
+            Ok(SshAuth::PrivateKey { pem, passphrase })
         }
         // No credential is needed: the local SSH agent (e.g. Bitwarden,
         // 1Password, or the system OpenSSH agent) holds the key and signs
@@ -826,10 +854,6 @@ pub fn keychain_save_key(
         None
     };
 
-    if input.private_key_pem.trim().is_empty() && input.user_certificate.is_some() {
-        return Err("Load the private key before changing its user certificate".into());
-    }
-
     let (kind, ciphertext, nonce, passphrase_ciphertext, passphrase_nonce, key_type, public_key, fingerprint) =
         if input.private_key_pem.trim().is_empty() {
             if let Some(ref c) = existing {
@@ -854,25 +878,7 @@ pub fn keychain_save_key(
                 "private_key".to_string()
             };
 
-            let user_certificate = match (&input.user_certificate, &existing) {
-                (Some(cert), _) => Some(cert.trim().to_owned()).filter(|s| !s.is_empty()),
-                (None, Some(cred)) if cred.kind == "private_key" => {
-                    let plaintext = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
-                    let plaintext = String::from_utf8(plaintext).map_err(|_| "Invalid UTF-8 SSH key")?;
-                    crate::sshkey::StoredKey::decode(plaintext)?.user_certificate.clone()
-                }
-                _ => None,
-            };
-            if let Some(cert) = &user_certificate {
-                if details.is_public_key_only {
-                    return Err("A user certificate requires the matching FIDO2 private key handle".into());
-                }
-                let public_key = russh::keys::PublicKey::from_openssh(&details.public_key)
-                    .map_err(|_| "Could not read the security key's public key")?;
-                crate::sshkey::match_user_certificate(cert, &public_key)?;
-            }
-            let secret = crate::sshkey::StoredKey::encode(&input.private_key_pem, user_certificate.as_deref())?;
-            let (ciphertext, nonce) = state.vault.encrypt(secret.as_bytes())?;
+            let (ciphertext, nonce) = state.vault.encrypt(input.private_key_pem.as_bytes())?;
             let (passphrase_ciphertext, passphrase_nonce) = match &input.passphrase {
                 Some(p) if !p.trim().is_empty() => {
                     let (ct, n) = state.vault.encrypt(p.as_bytes())?;
@@ -982,7 +988,6 @@ pub fn keychain_get_public_key(state: State<AppState>, id: String) -> Result<Str
 pub struct DecryptedKeyDetails {
     pub private_key_pem: String,
     pub passphrase: Option<String>,
-    pub user_certificate: Option<String>,
 }
 
 /// Returns the decrypted private key and passphrase for a stored Keychain SSH key.
@@ -998,8 +1003,7 @@ pub fn keychain_get_private_key(state: State<AppState>, id: String) -> Result<De
         .ok_or_else(|| "Keychain item not found".to_string())?;
 
     let bytes = state.vault.decrypt(&cred.ciphertext, &cred.nonce)?;
-    let plaintext = String::from_utf8(bytes).map_err(|_| "Invalid UTF-8 SSH key")?;
-    let mut key = crate::sshkey::StoredKey::decode(plaintext)?;
+    let private_key_pem = String::from_utf8(bytes).map_err(|e| format!("Invalid utf-8 PEM: {e}"))?;
 
     let passphrase = match (&cred.passphrase_ciphertext, &cred.passphrase_nonce) {
         (Some(ct), Some(n)) => {
@@ -1010,9 +1014,8 @@ pub fn keychain_get_private_key(state: State<AppState>, id: String) -> Result<De
     };
 
     Ok(DecryptedKeyDetails {
-        private_key_pem: std::mem::take(&mut key.pem),
+        private_key_pem,
         passphrase,
-        user_certificate: key.user_certificate.take(),
     })
 }
 
@@ -1287,6 +1290,11 @@ where
 #[tauri::command]
 pub fn local_home_dir() -> String {
     sftp::get_user_home()
+}
+
+#[tauri::command]
+pub fn local_drives() -> Vec<String> {
+    sftp::list_local_drives()
 }
 
 #[tauri::command]
@@ -1648,6 +1656,63 @@ pub fn known_host_trust_new_key(
     } else {
         Err("The trusted key for this host changed in the meantime. Connect again to review it.".to_string())
     }
+}
+
+// ================= HOST IMPORT =================
+
+fn plan_host_import(
+    state: &AppState,
+    text: &str,
+    options: &crate::hostimport::ImportOptions,
+) -> Result<(crate::hostimport::ImportPreview, crate::hostimport::ImportPlan), String> {
+    let hosts = state.db.list_hosts().map_err(|e| e.to_string())?;
+    let folders = state.db.list_folders().map_err(|e| e.to_string())?;
+    let keychain = state.db.list_keychain_items().map_err(|e| e.to_string())?;
+    let existing = crate::hostimport::Existing { hosts: &hosts, folders: &folders, keychain: &keychain };
+    crate::hostimport::plan_import(text, options, &existing, &Utc::now().to_rfc3339())
+}
+
+/// Parses a CSV or plain host list and shows what importing it would do,
+/// row by row. Writes nothing.
+#[tauri::command]
+pub fn host_import_preview(
+    state: State<AppState>,
+    text: String,
+    options: crate::hostimport::ImportOptions,
+) -> Result<crate::hostimport::ImportPreview, String> {
+    plan_host_import(&state, &text, &options).map(|(preview, _)| preview)
+}
+
+/// Reads the user's OpenSSH client config (`~/.ssh/config`) for the import
+/// dialog. Returns `None` when there is no such file.
+#[tauri::command]
+pub async fn host_import_read_ssh_config() -> Result<Option<String>, String> {
+    let Some(home) = dirs::home_dir() else {
+        return Err("Could not find the home directory".to_string());
+    };
+    let path = home.join(".ssh").join("config");
+    if !path.is_file() {
+        return Ok(None);
+    }
+    run_blocking(move || sftp::read_local_text_file(&path)).await.map(Some)
+}
+
+/// Imports the hosts of a CSV or plain host list. The text is planned again
+/// here rather than taken from the preview, and all groups and hosts are
+/// written in one transaction. No secrets are imported, so the vault does
+/// not need to be unlocked.
+#[tauri::command]
+pub fn host_import_commit(
+    state: State<AppState>,
+    text: String,
+    options: crate::hostimport::ImportOptions,
+) -> Result<crate::hostimport::ImportResult, String> {
+    let (preview, plan) = plan_host_import(&state, &text, &options)?;
+    state
+        .db
+        .import_hosts(&plan.folders, &plan.hosts)
+        .map_err(|e| format!("Import failed, nothing was saved: {e}"))?;
+    Ok(preview.result())
 }
 
 // ================= BACKUP & RESTORE COMMANDS =================
@@ -2704,6 +2769,34 @@ mod sync_vault_tests {
         let (vct, vnonce) = VaultManager::encrypt_with_key(&new_key, VaultManager::verification_payload()).unwrap();
         db.rekey_vault(&new_salt, &vct, &vnonce, &updated).unwrap();
         new_key
+    }
+
+    #[test]
+    fn an_edited_host_only_keeps_a_credential_that_fits_its_login() {
+        let db = Database::open_in_memory().unwrap();
+        let key = setup_vault(&db, "pw");
+        add_credential(&db, &key, "saved-password");
+        let host = Host {
+            id: "h1".into(),
+            folder_id: None,
+            label: "h1".into(),
+            address: "10.0.0.1".into(),
+            port: 22,
+            username: "root".into(),
+            auth_method: "password".into(),
+            credential_id: Some("saved-password".into()),
+            tags: vec![],
+            last_connected_at: None,
+            os_icon: None,
+            jump_host_id: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let kept = |method: &str, cleared| kept_credential(&db, &host, method, cleared).unwrap();
+        assert_eq!(kept("password", false).as_deref(), Some("saved-password"));
+        assert_eq!(kept("password", true), None);
+        // Switching the login method must not reuse the other kind of secret.
+        assert_eq!(kept("private_key", false), None);
     }
 
     fn add_credential(db: &Database, key: &[u8; 32], id: &str) {

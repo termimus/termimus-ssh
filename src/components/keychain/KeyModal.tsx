@@ -1,4 +1,4 @@
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect } from "react";
 import {
   X,
   Key,
@@ -13,7 +13,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useKeychainStore } from "../../stores/useKeychainStore";
-import { api, type KeychainItem, type KeychainKeyInput } from "../../lib/api";
+import { api, KeychainKeyInput } from "../../lib/api";
 import { copyText } from "../../lib/clipboard";
 
 // Algorithms accepted by the backend's `sshkey::parse_algorithm`.
@@ -23,130 +23,126 @@ const GENERATE_ALGORITHMS = [
   { value: "ecdsa-p256", label: "ECDSA P-256", defaultName: "id_ecdsa" },
 ] as const;
 
-function isSecurityKeyPublicKey(publicKey: string) {
-  const algorithm = publicKey.trim().split(/\s+/, 1)[0];
-  return algorithm === "sk-ssh-ed25519@openssh.com" || algorithm === "sk-ecdsa-sha2-nistp256@openssh.com";
-}
-
-async function getSshDirectory() {
-  try {
-    const home = await api.getLocalHomeDir();
-    return home ? `${home}/.ssh` : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function isOpenKeyEditor(editingKey: KeychainItem | null) {
-  const current = useKeychainStore.getState();
-  return current.isKeyModalOpen && current.editingKey === editingKey;
-}
-
 export function KeyModal() {
-  const { isKeyModalOpen, editingKey } = useKeychainStore(
-    useShallow((s) => ({ isKeyModalOpen: s.isKeyModalOpen, editingKey: s.editingKey }))
-  );
-  if (!isKeyModalOpen) return null;
-  // Keep each editor's secret drafts scoped to its own mount.
-  return <KeyEditor key={editingKey?.id ?? "new"} editingKey={editingKey} />;
-}
-
-function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
   const { t } = useTranslation();
-  const { closeKeyModal, saveKey } = useKeychainStore(
-    useShallow((s) => ({ closeKeyModal: s.closeKeyModal, saveKey: s.saveKey }))
+  const { isKeyModalOpen, editingKey, closeKeyModal, saveKey } = useKeychainStore(
+    useShallow((s) => ({
+      isKeyModalOpen: s.isKeyModalOpen,
+      editingKey: s.editingKey,
+      closeKeyModal: s.closeKeyModal,
+      saveKey: s.saveKey,
+    }))
   );
-  const certificateId = useId();
-  const editorActive = useRef(false);
-  const [name, setName] = useState(editingKey?.name ?? "");
-  const [username, setUsername] = useState(editingKey?.username ?? "");
+
+  const [name, setName] = useState("");
+  const [username, setUsername] = useState("");
   const [privateKeyPem, setPrivateKeyPem] = useState("");
   const [passphrase, setPassphrase] = useState("");
-  const [userCertificate, setUserCertificate] = useState("");
-  const [certificateEdited, setCertificateEdited] = useState(false);
-  const [importingCertificate, setImportingCertificate] = useState(false);
-  const [passphraseEdited, setPassphraseEdited] = useState(false);
-  const [derivedKey, setDerivedKey] = useState<{ pem: string; publicKey: string } | null>(null);
-  const [privateKeyChanged, setPrivateKeyChanged] = useState(false);
+  const [publicKey, setPublicKey] = useState("");
+  const [fingerprint, setFingerprint] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedPrivateKey, setCopiedPrivateKey] = useState(false);
 
-  const [showPrivateKey, setShowPrivateKey] = useState(!editingKey);
+  // Private key & passphrase visibility states
+  const [showPrivateKey, setShowPrivateKey] = useState(false);
   const [showPassphrase, setShowPassphrase] = useState(false);
-  const [loadingKey, setLoadingKey] = useState(Boolean(editingKey));
+  const [loadingKey, setLoadingKey] = useState(false);
 
   // Key generation (new keys only)
   const [generateAlgorithm, setGenerateAlgorithm] = useState<string>("ed25519");
   const [generating, setGenerating] = useState(false);
   const [justGenerated, setJustGenerated] = useState(false);
 
-  const hasPrivateKey = Boolean(privateKeyPem.trim());
-  const derivedPublicKey = derivedKey?.pem === privateKeyPem ? derivedKey.publicKey : "";
-  const publicKey = derivedPublicKey || (!privateKeyChanged || !hasPrivateKey ? editingKey?.public_key ?? "" : "");
-  const editingKeyType = editingKey?.key_type.toUpperCase();
-  const isSecurityKey = derivedPublicKey
-    ? isSecurityKeyPublicKey(derivedPublicKey)
-    : isSecurityKeyPublicKey(publicKey) || editingKeyType === "ED25519-SK" || editingKeyType === "ECDSA-SK";
-  const certificate = userCertificate.trim();
-  const showCertificate = Boolean(certificate) || isSecurityKey;
-
   useEffect(() => {
-    let cancelled = false;
-    editorActive.current = true;
     if (editingKey) {
+      setName(editingKey.name);
+      setUsername(editingKey.username ?? "");
+      setPublicKey(editingKey.public_key);
+      setFingerprint(editingKey.fingerprint);
+
+      setPrivateKeyPem("");
+      setPassphrase("");
+      setShowPrivateKey(false);
+      setShowPassphrase(false);
       setLoadingKey(true);
-      api.getKeychainPrivateKey(editingKey.id)
+
+      // Decrypt and load the private key and passphrase from the vault
+      api
+        .getKeychainPrivateKey(editingKey.id)
         .then((details) => {
-          if (cancelled || !isOpenKeyEditor(editingKey)) return;
           setPrivateKeyPem(details.private_key_pem);
-          setPassphrase(details.passphrase ?? "");
-          setUserCertificate(details.user_certificate ?? "");
+          if (details.passphrase) {
+            setPassphrase(details.passphrase);
+          }
         })
-        .catch(() => {
-          // Metadata can still be updated if the vault secret is unavailable.
+        .catch((err) => {
+          console.warn("Could not load private key from vault:", err);
         })
         .finally(() => {
-          if (!cancelled && isOpenKeyEditor(editingKey)) setLoadingKey(false);
+          setLoadingKey(false);
         });
+    } else {
+      setName("");
+      setUsername("");
+      setPrivateKeyPem("");
+      setPassphrase("");
+      setPublicKey("");
+      setFingerprint("");
+      setShowPrivateKey(true);
+      setShowPassphrase(false);
     }
-    return () => {
-      cancelled = true;
-      editorActive.current = false;
-    };
-  }, [editingKey]);
+    setJustGenerated(false);
+    setError(null);
+  }, [editingKey, isKeyModalOpen]);
 
-  // Only use a derivation result for the PEM it was derived from.
+  // Derive public key whenever PEM or passphrase changes
   useEffect(() => {
-    if (!privateKeyPem.trim()) return;
+    if (!privateKeyPem.trim()) {
+      if (!editingKey) {
+        setPublicKey("");
+        setFingerprint("");
+      }
+      return;
+    }
+
     let cancelled = false;
-    api.derivePublicKey(privateKeyPem, passphrase.trim() ? passphrase : undefined)
+    api
+      .derivePublicKey(
+        privateKeyPem,
+        passphrase.trim() ? passphrase : undefined
+      )
       .then((pub) => {
-        if (!cancelled) setDerivedKey({ pem: privateKeyPem, publicKey: pub });
+        if (!cancelled) {
+          setPublicKey(pub);
+        }
       })
       .catch(() => {
-        // A partial PEM or a missing passphrase must not discard a certificate.
+        if (!cancelled && !editingKey) {
+          setPublicKey("");
+        }
       });
-    return () => { cancelled = true; };
-  }, [privateKeyPem, passphrase]);
 
-  function isCurrentEditor() {
-    return editorActive.current && isOpenKeyEditor(editingKey);
-  }
+    return () => {
+      cancelled = true;
+    };
+  }, [privateKeyPem, passphrase, editingKey]);
 
-  function replacePrivateKey(pem: string) {
-    setPrivateKeyPem(pem);
-    setPrivateKeyChanged(true);
-    setShowPrivateKey(true);
-    setJustGenerated(false);
-  }
+  if (!isKeyModalOpen) return null;
 
   async function handleImportKeyFile() {
     setError(null);
     try {
-      const defaultPath = await getSshDirectory();
-      if (!isCurrentEditor()) return;
+      let defaultPath: string | undefined;
+      try {
+        const home = await api.getLocalHomeDir();
+        if (home) {
+          defaultPath = `${home}/.ssh`;
+        }
+      } catch {
+        // ignore fallback
+      }
 
       // Tauri's file filter only matches on the part after a dot, but common
       // SSH key filenames (id_rsa, id_ed25519, ...) have no extension at all —
@@ -160,7 +156,7 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
         defaultPath,
       });
 
-      if (!isCurrentEditor() || typeof selected !== "string") return;
+      if (!selected || typeof selected !== "string") return;
 
       if (selected.endsWith(".pub")) {
         setError(t("keychain.keyModal.errorPublicSelected"));
@@ -168,7 +164,6 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
       }
 
       const content = await api.readLocalFile(selected);
-      if (!isCurrentEditor()) return;
       const trimmed = content.trim();
 
       if (
@@ -189,42 +184,17 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
         return;
       }
 
-      replacePrivateKey(content);
+      setPrivateKeyPem(content);
+      setShowPrivateKey(true);
 
       // Auto-fill name from filename if empty
-      const fileName = selected.split(/[\/\\]/).pop() || "imported_key";
-      setName((current) => current.trim() ? current : fileName);
-    } catch (err) {
-      if (isCurrentEditor()) setError(t("keychain.keyModal.errorReadFile", { err: String(err) }));
-    }
-  }
-
-  async function handleImportCertificate() {
-    setError(null);
-    setImportingCertificate(true);
-    try {
-      const defaultPath = await getSshDirectory();
-      if (!isCurrentEditor()) return;
-      const selected = await open({
-        multiple: false,
-        directory: false,
-        title: t("keychain.keyModal.selectCertificateDialogTitle"),
-        defaultPath,
-        filters: [{ name: t("keychain.keyModal.certificateFileType"), extensions: ["pub"] }],
-      });
-      if (!isCurrentEditor() || typeof selected !== "string") return;
-      const content = (await api.readLocalFile(selected)).trim();
-      if (!isCurrentEditor()) return;
-      if (!/^(?:sk-ssh-ed25519|sk-ecdsa-sha2-nistp256)-cert-v01@openssh\.com\s+\S/.test(content)) {
-        setError(t("keychain.keyModal.errorInvalidCertificateFile"));
-        return;
+      if (!name.trim()) {
+        const parts = selected.split(/[\/\\]/);
+        const fileName = parts[parts.length - 1] || "imported_key";
+        setName(fileName);
       }
-      setUserCertificate(content);
-      setCertificateEdited(true);
-    } catch {
-      if (isCurrentEditor()) setError(t("keychain.keyModal.errorReadCertificate"));
-    } finally {
-      if (isCurrentEditor()) setImportingCertificate(false);
+    } catch (err) {
+      setError(t("keychain.keyModal.errorReadFile", { err: String(err) }));
     }
   }
 
@@ -235,19 +205,18 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
       const algo = GENERATE_ALGORITHMS.find((a) => a.value === generateAlgorithm) ?? GENERATE_ALGORITHMS[0];
       const keyName = name.trim() || algo.defaultName;
       const pair = await api.generateKeyPair(algo.value, keyName);
-      if (!isCurrentEditor()) return;
-      setName((current) => current.trim() ? current : keyName);
-      // Generated keys are unencrypted and none of these algorithms use a security key.
+      if (!name.trim()) setName(keyName);
+      // Generated keys are unencrypted; a leftover passphrase would be stored
+      // alongside a key that doesn't need it.
       setPassphrase("");
-      setUserCertificate("");
-      replacePrivateKey(pair.private_key_pem);
-      setDerivedKey({ pem: pair.private_key_pem, publicKey: pair.public_key_openssh });
+      setPrivateKeyPem(pair.private_key_pem);
+      setPublicKey(pair.public_key_openssh);
       setShowPrivateKey(false);
       setJustGenerated(true);
     } catch (err) {
-      if (isCurrentEditor()) setError(t("keychain.keyModal.errorGenerate", { err: String(err) }));
+      setError(t("keychain.keyModal.errorGenerate", { err: String(err) }));
     } finally {
-      if (isCurrentEditor()) setGenerating(false);
+      setGenerating(false);
     }
   }
 
@@ -274,7 +243,6 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (loadingKey || submitting || generating || importingCertificate) return;
     setError(null);
 
     if (!name.trim()) {
@@ -282,42 +250,39 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
       return;
     }
 
-    const pem = privateKeyPem.trim();
-    if (!editingKey && !pem) {
+    if (!editingKey && !privateKeyPem.trim()) {
       setError(t("keychain.keyModal.errorKeyRequired"));
       return;
     }
 
-    if (pem.startsWith("ssh-") || pem.startsWith("ecdsa-") || pem.startsWith("sk-")) {
+    if (
+      privateKeyPem.trim() &&
+      (privateKeyPem.trim().startsWith("ssh-") ||
+        privateKeyPem.trim().startsWith("ecdsa-") ||
+        privateKeyPem.trim().startsWith("sk-"))
+    ) {
       setError(t("keychain.keyModal.errorLooksLikePublic"));
-      return;
-    }
-
-    if (pem && certificate && derivedPublicKey && !isSecurityKey) {
-      setError(t("keychain.keyModal.errorCertificateNeedsSecurityKey"));
       return;
     }
 
     const input: KeychainKeyInput = {
       name: name.trim(),
       key_type: "SSH",
-      private_key_pem: !editingKey || privateKeyChanged || passphraseEdited || certificateEdited ? pem : "",
+      private_key_pem: privateKeyPem.trim(),
       public_key: publicKey.trim(),
-      fingerprint: editingKey?.fingerprint.trim() ?? "",
+      fingerprint: fingerprint.trim(),
       passphrase: passphrase.trim() ? passphrase : undefined,
       username: username.trim() ? username.trim() : undefined,
-      // Empty removes the certificate; an omitted value leaves it untouched.
-      user_certificate: certificateEdited ? certificate : undefined,
     };
 
     setSubmitting(true);
     try {
       await saveKey(input, editingKey?.id);
-      if (isCurrentEditor()) closeKeyModal();
+      closeKeyModal();
     } catch (err) {
-      if (isCurrentEditor()) setError(String(err));
+      setError(String(err));
     } finally {
-      if (isCurrentEditor()) setSubmitting(false);
+      setSubmitting(false);
     }
   }
 
@@ -338,7 +303,7 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
         </div>
 
         {error && (
-          <div role="alert" className="mb-4 rounded-md border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-2.5 text-xs text-[var(--danger)]">
+          <div className="mb-4 rounded-md border border-[var(--danger)]/30 bg-[var(--danger)]/10 p-2.5 text-xs text-[var(--danger)]">
             {error}
           </div>
         )}
@@ -409,8 +374,7 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
                 <button
                   type="button"
                   onClick={handleImportKeyFile}
-                  disabled={loadingKey}
-                  className="flex items-center gap-1 rounded bg-[var(--surface-high)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] border border-[var(--border)] transition cursor-pointer disabled:opacity-50"
+                  className="flex items-center gap-1 rounded bg-[var(--surface-high)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] hover:bg-[var(--surface-highest)] border border-[var(--border)] transition cursor-pointer"
                   title={t("keychain.keyModal.importFileTooltip")}
                 >
                   <Upload size={11} /> {t("keychain.keyModal.importFile")}
@@ -421,12 +385,14 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
             <textarea
               rows={5}
               value={privateKeyPem}
-              disabled={loadingKey}
-              onChange={(e) => replacePrivateKey(e.target.value)}
+              onChange={(e) => {
+                setPrivateKeyPem(e.target.value);
+                setShowPrivateKey(true);
+                setJustGenerated(false);
+              }}
               onDragOver={(e) => e.preventDefault()}
               onDrop={async (e) => {
                 e.preventDefault();
-                if (loadingKey) return;
                 const file = e.dataTransfer.files?.[0];
                 if (file) {
                   if (file.name.endsWith(".pub")) {
@@ -434,7 +400,6 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
                     return;
                   }
                   const text = await file.text();
-                  if (!isCurrentEditor()) return;
                   const trimmed = text.trim();
                   if (
                     trimmed.startsWith("ssh-") ||
@@ -445,8 +410,11 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
                     setError(t("keychain.keyModal.errorPublicContentDropped"));
                     return;
                   }
-                  replacePrivateKey(text);
-                  setName((current) => current.trim() ? current : file.name);
+                  setPrivateKeyPem(text);
+                  setShowPrivateKey(true);
+                  if (!name.trim()) {
+                    setName(file.name);
+                  }
                 }
               }}
               placeholder={
@@ -507,11 +475,7 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
               <input
                 type={showPassphrase ? "text" : "password"}
                 value={passphrase}
-                disabled={loadingKey}
-                onChange={(e) => {
-                  setPassphrase(e.target.value);
-                  setPassphraseEdited(true);
-                }}
+                onChange={(e) => setPassphrase(e.target.value)}
                 placeholder={t("keychain.keyModal.passphrasePlaceholder")}
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 pr-9 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/50 focus:border-[var(--primary)] focus:outline-none"
               />
@@ -527,44 +491,6 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
               )}
             </div>
           </div>
-
-          {showCertificate && (
-            <div>
-              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={certificateId} className="font-medium text-[var(--text-muted)]">
-                  {t("keychain.keyModal.certificateField")}
-                </label>
-                <button
-                  type="button"
-                  onClick={handleImportCertificate}
-                  disabled={loadingKey || importingCertificate || !hasPrivateKey}
-                  className="flex items-center gap-1 rounded border border-[var(--border)] bg-[var(--surface-high)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-highest)] focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:opacity-50 cursor-pointer"
-                >
-                  <Upload size={11} aria-hidden="true" />
-                  {t("keychain.keyModal.importCertificate")}
-                </button>
-              </div>
-              <textarea
-                id={certificateId}
-                aria-describedby={`${certificateId}-hint`}
-                rows={3}
-                value={userCertificate}
-                disabled={loadingKey || importingCertificate || !hasPrivateKey}
-                onChange={(e) => {
-                  setUserCertificate(e.target.value);
-                  setCertificateEdited(true);
-                }}
-                autoCapitalize="off"
-                spellCheck={false}
-                className="w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-3 py-2 font-mono text-xs text-[var(--text-primary)] focus:border-[var(--primary)] focus:outline-none disabled:opacity-50"
-              />
-              <p id={`${certificateId}-hint`} className="mt-1 text-[11px] text-[var(--text-muted)]">
-                {!loadingKey && !hasPrivateKey
-                  ? t("keychain.keyModal.certificateRequiresPrivateKey")
-                  : t("keychain.keyModal.certificateHint")}
-              </p>
-            </div>
-          )}
 
           {/* Public Key Display / Copy Box */}
           {publicKey && (
@@ -599,11 +525,9 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
               <div className="rounded bg-[var(--canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)] select-all break-all border border-[var(--border)] max-h-16 overflow-y-auto">
                 {publicKey}
               </div>
-              {!certificate && (
-                <p className="text-[11px] text-[var(--text-muted)]">
-                  {t("keychain.keyModal.publicKeyHint")}
-                </p>
-              )}
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t("keychain.keyModal.publicKeyHint")}
+              </p>
             </div>
           )}
 
@@ -617,7 +541,7 @@ function KeyEditor({ editingKey }: { editingKey: KeychainItem | null }) {
             </button>
             <button
               type="submit"
-              disabled={loadingKey || submitting || generating || importingCertificate}
+              disabled={submitting}
               className="rounded-md bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-[var(--on-primary)] transition hover:bg-[var(--primary-hover)] disabled:opacity-50 cursor-pointer"
             >
               {submitting ? t("keychain.keyModal.saving") : editingKey ? t("keychain.keyModal.updateButton") : t("keychain.keyModal.saveButton")}

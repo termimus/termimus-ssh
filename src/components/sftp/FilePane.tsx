@@ -21,12 +21,15 @@ import { FileEntry } from "../../lib/api";
 import { formatBytes, formatDate, parentPath } from "../../lib/format";
 import { useConfirmStore } from "../../stores/useConfirmStore";
 import { SelectMods } from "../../stores/useSftpStore";
+import { CustomSelect } from "../ui/CustomSelect";
 
 interface FilePaneProps {
   title?: string;
   subtitle?: string;
   headerLeft?: React.ReactNode;
   path: string;
+  /** Windows drive roots ("D:\\") to switch between; no picker when empty */
+  drives?: string[];
   entries: FileEntry[];
   loading: boolean;
   selectedFiles: FileEntry[];
@@ -98,6 +101,7 @@ export const FilePane = memo(function FilePane({
   subtitle,
   headerLeft,
   path,
+  drives,
   entries,
   loading,
   selectedFiles,
@@ -463,7 +467,7 @@ export const FilePane = memo(function FilePane({
           )}
           <button
             onClick={() => onNavigate(parentPath(path))}
-            disabled={disabled || path === "/" || !path}
+            disabled={disabled || !path || parentPath(path) === path}
             title={t("sftp.goUp")}
             className="rounded p-1 text-[var(--text-muted)] hover:bg-[var(--border)] hover:text-white disabled:opacity-30 cursor-pointer"
           >
@@ -489,8 +493,20 @@ export const FilePane = memo(function FilePane({
       </div>
 
       {/* Path Breadcrumb Bar */}
-      <div className="border-b border-[var(--border)] bg-[var(--background)] px-3 py-1 text-[11px] font-mono text-[var(--text-muted)] truncate">
-        {path || "/"}
+      <div className="border-b border-[var(--border)] bg-[var(--background)] px-3 py-1 text-[11px] font-mono text-[var(--text-muted)] flex items-center gap-2">
+        {drives && drives.length > 0 && (
+          <div role="group" aria-label={t("sftp.drive")} className="w-24 shrink-0">
+            <CustomSelect
+              value={drives.find((d) => d.slice(0, 2) === path.slice(0, 2).toUpperCase()) ?? ""}
+              onChange={onNavigate}
+              disabled={disabled || loading}
+              placeholder={t("sftp.drive")}
+              compact
+              options={drives.map((d) => ({ value: d, label: d.slice(0, 2) }))}
+            />
+          </div>
+        )}
+        <span className="min-w-0 truncate">{path || "/"}</span>
       </div>
 
       {/* New Folder Inline Form */}

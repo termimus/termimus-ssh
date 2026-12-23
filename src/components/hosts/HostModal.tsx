@@ -58,6 +58,9 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
   // shown in plain text only when the user clicks the eye icon.
   const [showPassword, setShowPassword] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
+  // The saved password was not read (yet), so an empty field does not mean
+  // that the user cleared it.
+  const [passwordUnknown, setPasswordUnknown] = useState(false);
 
   // Only actual private keys can authenticate an SSH session — a Keychain
   // item saved from a public key (ssh-rsa/ssh-ed25519 ...) has no private
@@ -74,6 +77,7 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
 
   useEffect(() => {
     setShowPassword(false);
+    setPasswordUnknown(false);
     if (editingHost) {
       // ── EDIT mode ──────────────────────────────────────────────────────────
       setLabel(editingHost.label);
@@ -99,10 +103,12 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
       // agent auth has no stored secret to load).
       if (editingHost.auth_method === "password") {
         setPasswordLoading(true);
+        setPasswordUnknown(true);
         api
           .getHostPassword(editingHost.id)
           .then((pwd) => {
             setSecret(pwd);
+            setPasswordUnknown(false);
           })
           .catch((err) => {
             console.warn("Could not load host password:", err);
@@ -259,9 +265,8 @@ export function HostModal({ onOpenKeychain }: HostModalProps = {}) {
           authMethod === "password"
             ? selectedCredentialId
               ? undefined
-              : secret
-              ? secret
-              : undefined
+              // "" clears a saved password: ask when connecting instead.
+              : secret || (passwordUnknown ? undefined : "")
             : undefined,
         passphrase: undefined,
         tags,

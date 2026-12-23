@@ -40,6 +40,7 @@ export const sftpZh: typeof sftpEn = {
   filterTooltip: "筛选文件",
   clearFilter: "清除筛选",
   goUp: "返回上一级",
+  drive: "盘符",
   folderNamePlaceholder: "文件夹名称...",
   create: "创建",
   loadingFiles: "正在加载文件...",
