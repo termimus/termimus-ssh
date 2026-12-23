@@ -92,6 +92,10 @@ pub fn derive_public_key(pem: &str, passphrase: Option<&str>) -> Result<String, 
         .map_err(|e| format!("Failed to encode public key: {e}"))
 }
 
+pub fn is_security_key(algorithm: Algorithm) -> bool {
+    matches!(algorithm, Algorithm::SkEd25519 | Algorithm::SkEcdsaSha2NistP256)
+}
+
 pub struct KeyDetails {
     pub algorithm: String,
     pub public_key: String,
@@ -136,6 +140,8 @@ pub fn inspect_key(pem: &str, passphrase: Option<&str>) -> Result<KeyDetails, St
         Algorithm::Ed25519 => "ED25519".to_string(),
         Algorithm::Rsa { .. } => "RSA".to_string(),
         Algorithm::Ecdsa { .. } => "ECDSA".to_string(),
+        Algorithm::SkEd25519 => "ED25519-SK".to_string(),
+        Algorithm::SkEcdsaSha2NistP256 => "ECDSA-SK".to_string(),
         other => other.to_string(),
     };
     Ok(KeyDetails {
@@ -174,5 +180,20 @@ mod tests {
     #[test]
     fn derive_public_key_fails_on_garbage_input() {
         assert!(derive_public_key("not a real key", None).is_err());
+    }
+
+    #[test]
+    fn reads_encrypted_and_unencrypted_sk_handles() {
+        use russh::keys::ssh_key::{private, public};
+        let software = PrivateKey::random(&mut rand_10::rng(), Algorithm::Ed25519).unwrap();
+        let public = public::SkEd25519::new(*software.public_key().key_data().ed25519().unwrap(), "ssh:test");
+        let key = PrivateKey::new(private::SkEd25519::new(public, 5, vec![7; 32]).unwrap().into(), "test handle").unwrap();
+
+        let clear = key.to_openssh(LineEnding::LF).unwrap();
+        let sealed = key.encrypt(&mut rand_10::rng(), "local test passphrase").unwrap();
+        let sealed = sealed.to_openssh(LineEnding::LF).unwrap();
+        assert_eq!(inspect_key(&clear, None).unwrap().algorithm, "ED25519-SK");
+        assert_eq!(inspect_key(&sealed, Some("local test passphrase")).unwrap().public_key,
+            key.public_key().to_openssh().unwrap());
     }
 }

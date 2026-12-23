@@ -11,8 +11,12 @@ use std::slice;
 use std::time::{Duration, Instant};
 
 use libloading::Library;
+use sha2::{Digest, Sha256};
 
 use super::{Assertion, DeviceError, KeyHandle, USER_PRESENCE, USER_VERIFICATION};
+
+/// libfido2 has no UI: the app shows the touch and PIN prompts.
+pub(super) const OS_HANDLES_USER_INTERACTION: bool = false;
 
 const MAX_DEVICES: usize = 8;
 const SELECTION_BUDGET: Duration = Duration::from_secs(8);
@@ -350,7 +354,8 @@ impl Drop for Request<'_> {
 
 pub(super) fn sign(
     key: &KeyHandle,
-    client_data_hash: &[u8; 32],
+    challenge: &[u8],
+    user_verification: bool,
     get_pin: impl FnOnce() -> Result<zeroize::Zeroizing<Vec<u8>>, DeviceError>,
 ) -> Result<Assertion, DeviceError> {
     let credential = key.credential_id.as_slice();
@@ -375,7 +380,8 @@ pub(super) fn sign(
     if devices.count == 0 {
         return Err(failed("No accessible FIDO devices found. Check that the key is connected and Linux device permissions allow access."));
     }
-    let wants_uv = key.flags & USER_VERIFICATION != 0;
+    // OpenSSH uses SHA-256 of the signed data as the CTAP clientDataHash.
+    let client_data_hash: [u8; 32] = Sha256::digest(challenge).into();
     let mut opened_any = false;
     let mut probe_needs_uv = false;
     for index in 0..devices.count {
@@ -403,7 +409,9 @@ pub(super) fn sign(
             // A UV-protected credential can be hidden from silent probes.
             // Only consider this for keys that request UV and devices that
             // advertise credential protection; it is not evidence of a match.
-            FIDO_ERR_NO_CREDENTIALS if fido2 && wants_uv && cred_protect && (has_pin || has_uv) => {
+            FIDO_ERR_NO_CREDENTIALS
+                if fido2 && user_verification && cred_protect && (has_pin || has_uv) =>
+            {
                 true
             }
             _ => continue,
@@ -419,7 +427,7 @@ pub(super) fn sign(
         // reach a real assertion, including after an invalid PIN or timeout.
         // A PIN/UV-gated probe is ambiguous (e.g. alwaysUv); the sole-device
         // fallback can still be the wrong key. Unplug other keys before retrying.
-        let verify = wants_uv || ambiguous;
+        let verify = user_verification || ambiguous;
         // Jammy's U2F path treats UP=false as check-only, not a signature.
         let up = key.flags & USER_PRESENCE != 0 || !fido2;
         device.set_timeout(SIGN_MS)?;
@@ -431,7 +439,7 @@ pub(super) fn sign(
                 &api,
                 &rp,
                 credential,
-                client_data_hash,
+                &client_data_hash,
                 up,
                 verified && pin.is_none(),
             )?;

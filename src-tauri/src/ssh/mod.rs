@@ -276,10 +276,7 @@ impl Handler for SshClientHandler {
 #[derive(Clone)]
 pub enum SshAuth {
     Password(String),
-    PrivateKey {
-        key: Arc<crate::sshkey::StoredKey>,
-        passphrase: Option<String>,
-    },
+    PrivateKey { pem: String, passphrase: Option<String> },
     /// Authenticate with a key held by the local SSH agent (e.g. Bitwarden,
     /// 1Password, or the system OpenSSH agent). No key material is read or
     /// stored by Termimus; the agent only signs the login challenge.
@@ -662,12 +659,9 @@ pub async fn authenticate<H: Handler>(
             .authenticate_password(username, password)
             .await
             .map_err(|e| format!("Auth error: {e}"))?,
-        SshAuth::PrivateKey { key, passphrase } => {
-            let key_pair = decode_secret_key(&key.pem, passphrase.as_deref())
+        SshAuth::PrivateKey { pem, passphrase } => {
+            let key_pair = decode_secret_key(pem, passphrase.as_deref())
                 .map_err(|e| format!("Invalid private key: {e}"))?;
-            let certificate = key.user_certificate.as_deref()
-                .map(|cert| crate::sshkey::match_user_certificate(cert, key_pair.public_key()))
-                .transpose()?;
             using_security_key = crate::sshkey::is_security_key(key_pair.algorithm());
             if using_security_key {
                 let Some(app) = app else {
@@ -675,16 +669,11 @@ pub async fn authenticate<H: Handler>(
                 };
                 #[cfg(target_os = "linux")]
                 {
-                    let verify_required = certificate.as_ref().is_some_and(|cert| {
-                        cert.critical_options().contains_key("verify-required")
-                    });
-                    let mut signer = crate::fido::SecurityKeySigner::new(app, target, &key_pair, verify_required)?;
-                    let result = if let Some(cert) = certificate {
-                        handle.authenticate_certificate_with(username, cert, None, &mut signer).await
-                    } else {
-                        handle.authenticate_publickey_with(username, key_pair.public_key().clone(), None, &mut signer).await
-                    };
-                    let result = result.map_err(|e| e.to_string())?;
+                    let mut signer = crate::fido::SecurityKeySigner::new(app, target, &key_pair)?;
+                    let result = handle
+                        .authenticate_publickey_with(username, key_pair.public_key().clone(), None, &mut signer)
+                        .await
+                        .map_err(|e| e.to_string())?;
                     // An unsigned public-key probe cannot establish partial authentication.
                     if !signer.signed() && matches!(&result,
                         AuthResult::Success | AuthResult::Failure { partial_success: true, .. })
@@ -695,7 +684,7 @@ pub async fn authenticate<H: Handler>(
                 }
                 #[cfg(not(target_os = "linux"))]
                 {
-                    let _ = (app, certificate);
+                    let _ = app;
                     return Err("FIDO2 security-key SSH authentication is currently supported only on Linux".into());
                 }
             } else {
@@ -726,9 +715,6 @@ pub async fn authenticate<H: Handler>(
         SshAuth::Password(_) => "Password rejected by server".to_string(),
         SshAuth::PrivateKey { .. } if partial_success => {
             "SSH key accepted, but the server requires another authentication method".to_string()
-        }
-        SshAuth::PrivateKey { key, .. } if key.user_certificate.is_some() => {
-            "SSH user certificate rejected by server (check CA trust, principal, expiry and key policy)".to_string()
         }
         SshAuth::PrivateKey { .. } => {
             "SSH key rejected by server (is its public key in authorized_keys?)".to_string()

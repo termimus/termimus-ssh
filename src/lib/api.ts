@@ -94,14 +94,7 @@ export interface KeychainKeyInput {
   public_key: string;
   fingerprint: string;
   passphrase?: string;
-  user_certificate?: string | null;
   username?: string;
-}
-
-export interface DecryptedKeyDetails {
-  private_key_pem: string;
-  passphrase?: string | null;
-  user_certificate?: string | null;
 }
 
 export interface KeychainIdentityInput {
@@ -448,7 +441,10 @@ export const api = {
   getCredentialSecret: (id: string) =>
     invoke<string>("credential_get_secret", { id }),
   getKeychainPrivateKey: (id: string) =>
-    invoke<DecryptedKeyDetails>("keychain_get_private_key", { id }),
+    invoke<{ private_key_pem: string; passphrase?: string | null }>(
+      "keychain_get_private_key",
+      { id }
+    ),
 
   // SFTP Remote
   connectSftp: (hostId: string, sessionId: string) =>

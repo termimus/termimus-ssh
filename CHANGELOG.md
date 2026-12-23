@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   imported (you are asked for them when connecting); keys are linked by their Keychain name. A CSV template with
   examples can be downloaded from the dialog. (#102, part of #87)
 
+- **FIDO2 security keys on Linux** — log in with an existing OpenSSH
+  `ed25519-sk` or `ecdsa-sk` key on a hardware token such as a YubiKey.
+  Import the key handle in Keychain and assign it to a host; Termimus asks
+  you to touch the key, and for its PIN when the key requires one. The PIN is
+  never saved. AppImage users need the system `libfido2` package.
+  (#70, part of #64)
+
 ### Changed
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent

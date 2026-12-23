@@ -1,7 +1,16 @@
 //! OpenSSH security-key authentication. The SSH client owns the challenge and
 //! the token owns the private key; this adapter never exposes a signing IPC.
+//!
+//! This module is platform-neutral. A backend talks to the device and provides:
+//! - `OS_HANDLES_USER_INTERACTION`: true when the OS shows its own touch and
+//!   PIN dialogs, so the app must not show a second one;
+//! - `sign(key, challenge, user_verification, get_pin)`: `challenge` is the raw
+//!   data to sign, and the backend hashes it if its API needs a hash. `get_pin`
+//!   is never called when the OS handles user interaction.
 
-mod linux;
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod backend;
 #[cfg(test)]
 mod tests;
 
@@ -11,7 +20,6 @@ use russh::keys::{
     ssh_key::{Algorithm, Signature},
     PrivateKey, PublicKey,
 };
-use sha2::{Digest, Sha256};
 use signature::Verifier;
 use std::{
     sync::{Arc, LazyLock},
@@ -94,16 +102,11 @@ impl<'a> SecurityKeySigner<'a> {
         app: &'a AppHandle,
         target: &'a str,
         key: &PrivateKey,
-        verify_required: bool,
     ) -> Result<Self, String> {
-        let mut handle = KeyHandle::from_private_key(key)?;
-        if verify_required {
-            handle.flags |= USER_VERIFICATION;
-        }
         Ok(Self {
             app,
             target,
-            key: Arc::new(handle),
+            key: Arc::new(KeyHandle::from_private_key(key)?),
             public_key: key.public_key().clone(),
             signed: false,
         })
@@ -147,7 +150,6 @@ impl<'a> SecurityKeySigner<'a> {
     }
 
     async fn sign(&self, mut challenge: Vec<u8>) -> Result<Vec<u8>, String> {
-        let hash = Sha256::digest(&challenge).into();
         let permit = tokio::time::timeout(
             Duration::from_secs(60),
             DEVICE_ACCESS.clone().acquire_owned(),
@@ -156,12 +158,14 @@ impl<'a> SecurityKeySigner<'a> {
         .map_err(|_| "Another connection is using the security key; try again".to_string())?
         .map_err(|_| "Security key is unavailable".to_string())?;
         let key = self.key.clone();
+        let user_verification = key.flags & USER_VERIFICATION != 0;
+        let device_challenge = challenge.clone();
         let (pin_requested, pin_request) = oneshot::channel();
         let mut worker = tokio::task::spawn_blocking(move || {
             // Retain exclusive access until native I/O completes even if the
             // caller cancels and drops its join handle.
             let _permit = permit;
-            linux::sign(&key, &hash, || {
+            backend::sign(&key, &device_challenge, user_verification, || {
                 let (tx, rx) = oneshot::channel();
                 let cancelled =
                     || DeviceError::Failed("Security key authentication cancelled".into());
@@ -169,22 +173,27 @@ impl<'a> SecurityKeySigner<'a> {
                 rx.blocking_recv().map_err(|_| cancelled())
             })
         });
-        let phase = with_security_key_touch(self.app, self.prompt("touch", vec![]), async {
-            tokio::select! {
-                Ok(pin_response) = pin_request => Err(pin_response),
-                completed = &mut worker => Ok(completed),
-            }
-        })
-        .await?;
-        let completed = match phase {
-            Ok(completed) => completed,
-            Err(pin_response) => {
-                let pin = self.request_pin().await?;
-                with_security_key_touch(self.app, self.prompt("touch", vec![]), async move {
-                    let _ = pin_response.send(pin);
-                    worker.await
-                })
-                .await?
+        let completed = if backend::OS_HANDLES_USER_INTERACTION {
+            drop(pin_request);
+            worker.await
+        } else {
+            let phase = with_security_key_touch(self.app, self.prompt("touch", vec![]), async {
+                tokio::select! {
+                    Ok(pin_response) = pin_request => Err(pin_response),
+                    completed = &mut worker => Ok(completed),
+                }
+            })
+            .await?;
+            match phase {
+                Ok(completed) => completed,
+                Err(pin_response) => {
+                    let pin = self.request_pin().await?;
+                    with_security_key_touch(self.app, self.prompt("touch", vec![]), async move {
+                        let _ = pin_response.send(pin);
+                        worker.await
+                    })
+                    .await?
+                }
             }
         };
         let assertion = match completed.map_err(|_| "Security key worker stopped unexpectedly")? {

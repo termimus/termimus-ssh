@@ -1,5 +1,6 @@
 use super::*;
 use russh::keys::ssh_key::public;
+use sha2::{Digest, Sha256};
 use signature::Signer;
 
 const RP: &str = "ssh:termimus-test";
