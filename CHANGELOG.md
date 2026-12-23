@@ -13,10 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **One-command install** — install or update Termimus on Linux, macOS and
   Windows by pasting one command from the README. It picks the right installer
-  for your system and verifies the download first.
+  for your system and verifies the download first. (#117)
 
 - **RPM packages and Linux ARM64** — releases now include an `.rpm` for Fedora
-  and openSUSE, and every Linux format is also built for 64-bit ARM.
+  and openSUSE, and every Linux format is also built for 64-bit ARM. (#117)
 
 - **Russian interface** — choose Русский in Settings → General to use Termimus
   in Russian. The Quick Connect dialog, update notice and lock screen are now
