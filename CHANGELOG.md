@@ -66,6 +66,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   picker next to the path, so you can browse and transfer files on D:, USB
   sticks and mapped network drives instead of only C:. Going up now stops at
   the root of the current drive. (#107, closes #103)
+- **Copying from terminal apps over SSH** — full-screen apps such as OpenCode,
+  vim and tmux can now put text on your clipboard from the remote session, so
+  choosing Copy inside the app actually reaches your computer. (#106, closes #104)
+- **Shift+Enter in terminal apps over SSH** — pressing Shift+Enter (and
+  Ctrl+Enter or Alt+Enter) inside apps like OpenCode now inserts a new line
+  instead of submitting the prompt, the same way it does in dedicated
+  terminals. (#106, closes #105)
 
 ### Security
 

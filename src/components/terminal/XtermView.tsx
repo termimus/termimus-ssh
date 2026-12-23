@@ -4,7 +4,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { listen } from "@tauri-apps/api/event";
-import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { useTranslation } from "react-i18next";
 import {
   Copy,
@@ -50,6 +50,15 @@ import {
   disposeInputTracker,
 } from "../../lib/inputTracker";
 import { runConfirmationFor, isProductionHost } from "./AiRunConfirmDialog";
+import { copyText } from "../../lib/clipboard";
+import { decodeOsc52 } from "../../lib/osc52";
+import {
+  createExtendedKeyState,
+  encodeExtendedKey,
+  registerExtendedKeyHandlers,
+  resetExtendedKeyState,
+  type ExtendedKeyState,
+} from "../../lib/extendedKeys";
 
 interface XtermViewProps {
   sessionId: string;
@@ -76,6 +85,14 @@ interface TerminalSessionEntry {
   dataDisposable: { dispose: () => void };
   /** Listener for OSC 0/2 title changes, surfaced on the tab (see setSessionTitle). */
   titleDisposable: { dispose: () => void };
+  /** OSC 52 clipboard-write handling (see decodeOsc52). */
+  osc52Disposable: { dispose: () => void };
+  /** Copy toast of the currently mounted view (re-bound on every mount). */
+  notifyCopy: (msg: string) => void;
+  /** Parser handlers that track extended-keyboard negotiation. */
+  extendedKeyDisposables: Array<{ dispose: () => void }>;
+  /** Negotiated kitty/modifyOtherKeys state for this terminal. */
+  extendedKeyState: ExtendedKeyState;
   lastSize: { cols: number; rows: number };
   lastPixelSize?: { width: number; height: number };
   // Keyword highlighting (decoration overlays — never touches the buffer).
@@ -377,11 +394,7 @@ async function handleCopyFromTerminal(
   const selection = term.getSelection();
   if (selection) {
     try {
-      try {
-        await writeText(selection);
-      } catch {
-        await navigator.clipboard.writeText(selection);
-      }
+      await copyText(selection);
       const count = selection.length;
       onNotify?.(count > 1 ? `Copied to clipboard (${count} chars)` : "Copied to clipboard");
     } catch (err) {
@@ -486,7 +499,8 @@ function bindTerminalShortcuts(
   targetSessionId: string,
   onCopyNotify?: (msg: string) => void,
   onOpenSearch?: () => void,
-  onOpenCopilot?: () => void
+  onOpenCopilot?: () => void,
+  extendedKeyState?: ExtendedKeyState
 ) {
   ensureAiProvidersLoaded();
   term.attachCustomKeyEventHandler((event: KeyboardEvent) => {
@@ -503,6 +517,21 @@ function bindTerminalShortcuts(
       event.preventDefault();
       void useAiStore.getState().cancelInFlight(targetSessionId, "generate");
       return false;
+    }
+
+    // Extended-keyboard protocols (kitty / modifyOtherKeys) negotiated by the
+    // remote app: encode Enter-with-modifiers so TUIs such as OpenCode can
+    // tell Shift+Enter (newline) from Enter (submit). `term.input` emits the
+    // sequence through `onData`, so keystroke forwarding and split-pane
+    // broadcast keep working. Plain Enter is left to xterm and the inline-AI
+    // handler below.
+    if (extendedKeyState) {
+      const encoded = encodeExtendedKey(event, extendedKeyState);
+      if (encoded !== null) {
+        event.preventDefault();
+        term.input(encoded, true);
+        return false;
+      }
     }
 
     // Inline AI: Enter on a line the user typed as `# query` generates a command
@@ -656,6 +685,20 @@ export function disposeTerminalSession(sessionId: string) {
     entry.titleDisposable.dispose();
   } catch {
     // ignore
+  }
+
+  try {
+    entry.osc52Disposable.dispose();
+  } catch {
+    // ignore
+  }
+
+  for (const d of entry.extendedKeyDisposables) {
+    try {
+      d.dispose();
+    } catch {
+      // ignore
+    }
   }
 
   entry.unlistenFns.forEach((fn) => {
@@ -834,6 +877,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
 
   const startConnection = useCallback(
     (cols: number, rows: number) => {
+      // A new shell has negotiated nothing yet (Reconnect reuses the terminal).
+      const pooled = terminalPool.get(sessionId);
+      if (pooled) resetExtendedKeyState(pooled.extendedKeyState);
+
       if (isLocal) {
         setIsConnected(true);
         setConnected(sessionId, true);
@@ -922,9 +969,11 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         sessionId,
         showCopyToast,
         () => setIsSearchOpen(true),
-        () => handleCopilotShortcut(sessionId)
+        () => handleCopilotShortcut(sessionId),
+        entry.extendedKeyState
       );
       bindSelectToCopy(entry.term, showCopyToast);
+      entry.notifyCopy = showCopyToast;
 
       if (entry.element.parentElement !== containerRef.current) {
         containerRef.current.appendChild(entry.element);
@@ -972,6 +1021,40 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
       searchAddonRef.current = searchAddon;
 
       term.open(domWrapper);
+
+      // OSC 52 clipboard writes from remote apps (tmux, vim, OpenCode, …).
+      // xterm 6.0.0 has no built-in OSC 52 handler, so register our own and
+      // route it through the shared Tauri-first clipboard helper.
+      const osc52Disposable = term.parser.registerOscHandler(52, (data) => {
+        const decoded = decodeOsc52(data);
+        if (!decoded.ok) return true; // handled, nothing to write
+        if (decoded.value.clear) return true;
+        const text = decoded.value.text;
+        void copyText(text)
+          .then(() => {
+            const count = text.length;
+            terminalPool.get(sessionId)?.notifyCopy(
+              count > 1
+                ? `Copied to clipboard (${count} chars)`
+                : "Copied to clipboard"
+            );
+          })
+          .catch((err) => console.warn("OSC 52 clipboard write failed:", err));
+        return true;
+      });
+
+      // Track kitty keyboard / modifyOtherKeys negotiation from the remote
+      // app so Shift+Enter and friends can be encoded (see extendedKeys.ts).
+      const extendedKeyState = createExtendedKeyState();
+      const extendedKeyDisposables = registerExtendedKeyHandlers(
+        term,
+        extendedKeyState,
+        (data) => {
+          writeToSession(sessionId, data).catch((e) =>
+            console.error("terminal write failed:", e)
+          );
+        }
+      );
 
       // Ensure xterm recalculates metrics once custom webfonts finish loading
       if (typeof document !== "undefined" && document.fonts?.ready) {
@@ -1029,7 +1112,8 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         sessionId,
         showCopyToast,
         () => setIsSearchOpen(true),
-        () => handleCopilotShortcut(sessionId)
+        () => handleCopilotShortcut(sessionId),
+        extendedKeyState
       );
       bindSelectToCopy(term, showCopyToast);
 
@@ -1118,6 +1202,10 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         unlistenFns,
         dataDisposable,
         titleDisposable,
+        osc52Disposable,
+        notifyCopy: showCopyToast,
+        extendedKeyDisposables,
+        extendedKeyState,
         lastSize: { cols: initialCols, rows: initialRows },
         lastPixelSize: {
           width: containerRef.current.clientWidth,
