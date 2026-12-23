@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows every row first, missing groups (such as `Prod/DB`) are created, and
   hosts that already exist can be skipped or updated. Passwords are never
   imported (you are asked for them when connecting); keys are linked by their Keychain name. A CSV template with
-  examples can be downloaded from the dialog. (part of #87)
+  examples can be downloaded from the dialog. (#102, part of #87)
 
 ### Changed
 
@@ -55,7 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with "No password configured". Like `ssh user@host`, Termimus uses your SSH
   agent if one is running and otherwise asks for the password (or 2FA code)
   when connecting, for terminals, SFTP, tunnels and jump hosts. Clearing the
-  password of a saved host now removes it. (part of #87)
+  password of a saved host now removes it. (#108, part of #87)
 
 ### Fixed
 
