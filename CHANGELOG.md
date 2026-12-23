@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SFTP browser on Windows: other drives** — the local pane now has a drive
   picker next to the path, so you can browse and transfer files on D:, USB
   sticks and mapped network drives instead of only C:. Going up now stops at
-  the root of the current drive. (closes #103)
+  the root of the current drive. (#107, closes #103)
 
 ### Security
 
