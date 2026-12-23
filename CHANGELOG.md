@@ -43,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never saved. AppImage users need the system `libfido2` package.
   (#70, part of #64)
 
+- **Ghostty theme** — a new terminal color theme with the default colors of the
+  Ghostty terminal, in Settings → Terminal & Theme. (#111)
+
 ### Changed
 
 - **Deleting a group** now moves its hosts and subgroups up to the parent
@@ -79,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as root) no longer shift the cursor or garble line editing. (#90)
 - **IP highlighting** — clock times like `14:41:16` are no longer highlighted
   as IPv6 addresses. (#89)
+- **Terminal font size unit** — Settings showed the font size in points (pt),
+  but the terminal has always used pixels. It now says px; the size of your
+  text does not change. (#111)
 - **Gaps in borders and prompt arrows** — box borders in htop or tmux are now
   solid lines, and Powerline arrows fill the whole line height. Terminals are
   drawn on the GPU when possible; GPU Rendering in Settings → Terminal & Theme
