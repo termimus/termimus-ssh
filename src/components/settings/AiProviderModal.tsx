@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   AlertTriangle,
   Loader2,
-  RefreshCw,
   Eye,
   EyeOff,
   Server,
@@ -15,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useAiStore } from "../../stores/useAiStore";
 import { useVaultStore } from "../../stores/useVaultStore";
+import { ModelCombobox } from "./ModelCombobox";
 
 interface AiProviderModalProps {
   isOpen: boolean;
@@ -76,11 +76,11 @@ const PRESETS: ProviderPreset[] = [
 
 export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModalProps) {
   const { t } = useTranslation();
-  const { saveProvider, testProvider, fetchOllamaModels } = useAiStore(
+  const { saveProvider, testProvider, fetchModels } = useAiStore(
     useShallow((s) => ({
       saveProvider: s.saveProvider,
       testProvider: s.testProvider,
-      fetchOllamaModels: s.fetchOllamaModels,
+      fetchModels: s.fetchModels,
     }))
   );
   const isUnlocked = useVaultStore((s) => s.isUnlocked);
@@ -94,11 +94,9 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
   const [isActive, setIsActive] = useState(true);
   const [showKey, setShowKey] = useState(false);
 
-  // Testing & Scanning state
+  // Testing state
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [isScanningOllama, setIsScanningOllama] = useState(false);
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -137,43 +135,23 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
     setBaseUrl(p.baseUrl);
     setModelName(p.defaultModel);
     setTestResult(null);
-    setOllamaModels([]);
   };
 
-  const handleScanOllama = async () => {
-    setIsScanningOllama(true);
-    setTestResult(null);
-    try {
-      const models = await fetchOllamaModels(baseUrl);
-      setOllamaModels(models);
-      if (models.length > 0 && !models.includes(modelName)) {
-        setModelName(models[0]);
-      }
-    } catch (err: unknown) {
-      setTestResult({
-        ok: false,
-        msg: t("ai.provider.ollamaConnectFailed", { error: err instanceof Error ? err.message : String(err) }),
-      });
-    } finally {
-      setIsScanningOllama(false);
-    }
-  };
+  const currentInput = (): AiProviderInput => ({
+    name,
+    provider_type: providerType,
+    base_url: baseUrl.trim(),
+    model_name: modelName.trim(),
+    api_key: apiKey.trim() || null,
+    is_active: isActive,
+  });
 
   const handleTest = async () => {
     setIsTesting(true);
     setTestResult(null);
 
-    const tempInput: AiProviderInput = {
-      name,
-      provider_type: providerType,
-      base_url: baseUrl,
-      model_name: modelName,
-      api_key: apiKey.trim() ? apiKey.trim() : null,
-      is_active: isActive,
-    };
-
     try {
-      const res = await testProvider(initialData?.id, tempInput);
+      const res = await testProvider(initialData?.id, currentInput());
       setTestResult({ ok: true, msg: res });
     } catch (err: unknown) {
       setTestResult({
@@ -302,22 +280,9 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
 
           {/* Base URL */}
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-xs font-medium text-[var(--text-secondary)]">
-                {t("ai.provider.baseUrl")}
-              </label>
-              {providerType === "ollama" && (
-                <button
-                  type="button"
-                  onClick={handleScanOllama}
-                  disabled={isScanningOllama}
-                  className="inline-flex items-center gap-1 text-[11px] text-[var(--primary)] hover:text-[var(--primary-hover)] disabled:opacity-50 cursor-pointer"
-                >
-                  <RefreshCw className={`w-3 h-3 ${isScanningOllama ? "animate-spin" : ""}`} />
-                  {isScanningOllama ? t("ai.provider.scanning") : t("ai.provider.scanModels")}
-                </button>
-              )}
-            </div>
+            <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
+              {t("ai.provider.baseUrl")}
+            </label>
             <input
               type="text"
               value={baseUrl}
@@ -333,28 +298,13 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
             <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
               {t("ai.provider.modelId")}
             </label>
-            {ollamaModels.length > 0 ? (
-              <select
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border)] bg-[var(--surface-low)] text-[var(--text-primary)] font-mono focus:outline-hidden focus:border-[var(--primary)]/60 focus:ring-1 focus:ring-[var(--primary)]/30 transition-all cursor-pointer"
-              >
-                {ollamaModels.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                type="text"
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                placeholder={t("ai.provider.modelPlaceholder")}
-                className="w-full px-3 py-2 text-xs rounded-xl border border-[var(--border)] bg-[var(--surface-low)] text-[var(--text-primary)] font-mono placeholder-[var(--text-muted)] focus:outline-hidden focus:border-[var(--primary)]/60 focus:ring-1 focus:ring-[var(--primary)]/30 transition-all"
-                required
-              />
-            )}
+            <ModelCombobox
+              key={`${providerType}|${baseUrl}|${apiKey}`}
+              value={modelName}
+              onChange={setModelName}
+              loadModels={() => fetchModels(initialData?.id, currentInput())}
+              disabled={!baseUrl.trim()}
+            />
           </div>
 
           {/* API Key */}

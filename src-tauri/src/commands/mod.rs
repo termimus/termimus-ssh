@@ -2481,6 +2481,19 @@ fn resolve_api_key_for_provider(state: &AppState, provider_id: &str) -> Result<O
     }
 }
 
+/// The key typed into the provider form, else the one saved for provider `id`.
+fn resolve_input_api_key(
+    state: &AppState,
+    id: Option<&str>,
+    input: &AiProviderInput,
+) -> Result<Option<String>, String> {
+    match (input.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()), id) {
+        (Some(key), _) => Ok(Some(key.to_string())),
+        (None, Some(id)) => resolve_api_key_for_provider(state, id),
+        (None, None) => Ok(None),
+    }
+}
+
 #[tauri::command]
 pub async fn ai_provider_test(
     state: State<'_, AppState>,
@@ -2488,19 +2501,7 @@ pub async fn ai_provider_test(
     temp_input: Option<AiProviderInput>,
 ) -> Result<String, String> {
     let (provider_type, base_url, model_name, api_key_opt) = if let Some(input) = temp_input {
-        let key = if let Some(k) = input.api_key {
-            if !k.trim().is_empty() {
-                Some(k.trim().to_string())
-            } else if let Some(ref existing_id) = id {
-                resolve_api_key_for_provider(&state, existing_id)?
-            } else {
-                None
-            }
-        } else if let Some(ref existing_id) = id {
-            resolve_api_key_for_provider(&state, existing_id)?
-        } else {
-            None
-        };
+        let key = resolve_input_api_key(&state, id.as_deref(), &input)?;
         (input.provider_type, input.base_url, input.model_name, key)
     } else if let Some(ref pid) = id {
         let p = state.db.get_ai_provider(pid).map_err(|e| e.to_string())?
@@ -2519,12 +2520,15 @@ pub async fn ai_provider_test(
     ).await
 }
 
+/// Models offered by the provider being edited, for the model picker.
 #[tauri::command]
-pub async fn ai_ollama_list_models(
+pub async fn ai_provider_list_models(
     state: State<'_, AppState>,
-    base_url: String,
+    id: Option<String>,
+    input: AiProviderInput,
 ) -> Result<Vec<String>, String> {
-    state.ai.fetch_ollama_models(&base_url).await
+    let key = resolve_input_api_key(&state, id.as_deref(), &input)?;
+    state.ai.list_models(&input.provider_type, &input.base_url, key.as_deref()).await
 }
 
 /// Detects OS / shell / user / package manager of a terminal session.

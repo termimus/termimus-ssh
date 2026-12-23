@@ -133,7 +133,7 @@ pub fn run() {
             commands::ai_provider_set_active,
             commands::ai_provider_delete,
             commands::ai_provider_test,
-            commands::ai_ollama_list_models,
+            commands::ai_provider_list_models,
             commands::ai_generate_terminal_command,
             commands::ai_explain_terminal_error,
             commands::ai_detect_environment,

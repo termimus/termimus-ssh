@@ -596,8 +596,8 @@ export const api = {
   deleteAiProvider: (id: string) => invoke<void>("ai_provider_delete", { id }),
   testAiProvider: (id?: string, tempInput?: AiProviderInput) =>
     invoke<string>("ai_provider_test", { id: id ?? null, tempInput: tempInput ?? null }),
-  listOllamaModels: (baseUrl: string) =>
-    invoke<string[]>("ai_ollama_list_models", { baseUrl }),
+  listAiModels: (id: string | undefined, input: AiProviderInput) =>
+    invoke<string[]>("ai_provider_list_models", { id: id ?? null, input }),
   generateTerminalCommand: (request: TerminalAiRequest) =>
     invoke<AiCommandResult>("ai_generate_terminal_command", { request }),
   explainTerminalError: (request: TerminalAiRequest) =>
