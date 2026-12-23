@@ -382,11 +382,53 @@ impl AiClient {
             Some(5),
         ).await?;
 
-        Ok(format!("Connected successfully! Response: {}", result.trim()))
+        // Reasoning models can spend the few test tokens before answering.
+        Ok(match result.trim() {
+            "" => "Connected successfully!".to_string(),
+            text => format!("Connected successfully! Response: {text}"),
+        })
+    }
+
+    /// Model names the provider offers, sorted.
+    pub async fn list_models(
+        &self,
+        provider_type: &str,
+        base_url: &str,
+        api_key: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        let mut models = if provider_type == "ollama" {
+            self.fetch_ollama_models(base_url).await?
+        } else {
+            let url = models_url(provider_type, base_url);
+            let mut req = self.http.get(&url).timeout(Duration::from_secs(15));
+            if provider_type == "anthropic" {
+                // The default page holds only 20 models.
+                req = req.query(&[("limit", "1000")]).header("anthropic-version", "2023-06-01");
+            }
+            if let Some(key) = api_key.filter(|k| !k.is_empty()) {
+                req = if provider_type == "anthropic" {
+                    req.header("x-api-key", key)
+                } else {
+                    req.bearer_auth(key)
+                };
+            }
+            let resp = req.send().await.map_err(|e| request_error(&url, e))?;
+            if !resp.status().is_success() {
+                return Err(http_error("AI Provider", resp, api_key).await);
+            }
+            let json: serde_json::Value = resp
+                .json()
+                .await
+                .map_err(|e| format!("Failed to parse response JSON: {}", e.without_url()))?;
+            parse_model_ids(&json)?
+        };
+        models.sort_unstable_by_key(|m| m.to_lowercase());
+        models.dedup();
+        Ok(models)
     }
 
     /// Fetch installed models from local Ollama instance (GET /api/tags)
-    pub async fn fetch_ollama_models(&self, base_url: &str) -> Result<Vec<String>, String> {
+    async fn fetch_ollama_models(&self, base_url: &str) -> Result<Vec<String>, String> {
         let root_url = base_url
             .trim_end_matches('/')
             .trim_end_matches("/v1");
@@ -717,6 +759,24 @@ impl AiClient {
     }
 }
 
+/// The model list next to the chat endpoint `base_url` resolves to.
+fn models_url(provider_type: &str, base_url: &str) -> String {
+    let (chat_url, suffix) = if provider_type == "anthropic" {
+        (AiClient::build_anthropic_url(base_url), "/messages")
+    } else {
+        (AiClient::build_openai_url(base_url), "/chat/completions")
+    };
+    format!("{}/models", chat_url.trim_end_matches(suffix))
+}
+
+/// Reads `{"data": [{"id": …}]}`, the shape OpenAI and Anthropic share.
+fn parse_model_ids(json: &serde_json::Value) -> Result<Vec<String>, String> {
+    let data = json["data"]
+        .as_array()
+        .ok_or_else(|| "The provider did not return a model list".to_string())?;
+    Ok(data.iter().filter_map(|m| m["id"].as_str().map(str::to_string)).collect())
+}
+
 /// True when the URL path (not the host) has a `/v<digit>…` segment.
 fn has_version_segment(url: &str) -> bool {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
@@ -931,6 +991,60 @@ mod tests {
         // Words starting with v are not versions.
         assert_eq!(u("https://x.com/vendor"), "https://x.com/vendor/v1/chat/completions");
         assert_eq!(u("https://x.com/v1/chat/completions"), "https://x.com/v1/chat/completions");
+    }
+
+    #[test]
+    fn models_url_matches_the_chat_endpoint() {
+        let u = models_url;
+        assert_eq!(u("openai_compatible", "https://x.com"), "https://x.com/v1/models");
+        assert_eq!(u("openai_compatible", "https://x.com/api/v3/"), "https://x.com/api/v3/models");
+        assert_eq!(u("openai_compatible", "https://x.com/v1/chat/completions"), "https://x.com/v1/models");
+        assert_eq!(u("anthropic", "https://api.anthropic.com/v1"), "https://api.anthropic.com/v1/models");
+    }
+
+    /// Serves one HTTP response and returns the request it got.
+    async fn serve_once(
+        status: &'static str,
+        body: &'static str,
+    ) -> (String, tokio::task::JoinHandle<String>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1", listener.local_addr().unwrap());
+        let task = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                let mut buf = [0u8; 1024];
+                let n = socket.read(&mut buf).await.unwrap();
+                request.extend_from_slice(&buf[..n]);
+            }
+            let len = body.len();
+            let resp = format!("HTTP/1.1 {status}\r\ncontent-length: {len}\r\nconnection: close\r\n\r\n{body}");
+            socket.write_all(resp.as_bytes()).await.unwrap();
+            String::from_utf8(request).unwrap().to_lowercase()
+        });
+        (url, task)
+    }
+
+    #[tokio::test]
+    async fn list_models_sends_the_key_and_sorts() {
+        let body = r#"{"data":[{"id":"qwen"},{"id":"GPT"},{"id":"qwen"}]}"#;
+        let (url, request) = serve_once("200 OK", body).await;
+        let models = AiClient::new().list_models("openai_compatible", &url, Some("k1")).await;
+        assert_eq!(models.unwrap(), ["GPT", "qwen"]);
+        let request = request.await.unwrap();
+        assert!(request.starts_with("get /v1/models "), "{request}");
+        assert!(request.contains("authorization: bearer k1"), "{request}");
+    }
+
+    #[tokio::test]
+    async fn list_models_reports_errors_without_the_key() {
+        let (url, _request) = serve_once("401 Unauthorized", r#"{"error":"bad key MYKEY123"}"#).await;
+        let err = AiClient::new().list_models("anthropic", &url, Some("MYKEY123")).await.unwrap_err();
+        assert!(err.contains("401") && !err.contains("MYKEY123"), "{err}");
+
+        let (url, _request) = serve_once("200 OK", r#"{"models":[]}"#).await;
+        assert!(AiClient::new().list_models("openai_compatible", &url, None).await.is_err());
     }
 
     #[test]

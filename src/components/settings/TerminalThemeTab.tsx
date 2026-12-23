@@ -1,6 +1,13 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Palette, Type, Highlighter, RotateCcw, Check, Clipboard } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { api } from "../../lib/api";
+import {
+  TERMINAL_FONT_FAMILIES,
+  TERMINAL_FONT_LABELS,
+  normalizeFontFamily,
+  terminalFontOptions,
+} from "../../lib/terminalFonts";
 import { TERMINAL_THEMES } from "../../lib/terminalThemes";
 import {
   BUILTIN_PROFILES,
@@ -14,10 +21,8 @@ import type { ColorRef } from "../../lib/highlight/types";
 import type { TerminalSemanticColors } from "../../lib/terminalThemes";
 import {
   useTerminalThemeStore,
-  TERMINAL_FONT_FAMILIES,
-  TERMINAL_FONT_LABELS,
-  normalizeFontFamily,
   type TerminalCursorStyle,
+  type TerminalFontWeight,
 } from "../../stores/useTerminalThemeStore";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { CustomSelect } from "../ui/CustomSelect";
@@ -68,6 +73,20 @@ export function TerminalThemeTab() {
   const setThemeId = useTerminalThemeStore((s) => s.setThemeId);
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
+  const [installedFonts, setInstalledFonts] = useState<string[]>([]);
+  useEffect(() => {
+    api
+      .listMonospaceFonts()
+      .then(setInstalledFonts)
+      .catch((e) => console.error("Failed to list installed fonts:", e));
+  }, []);
+  const fontFamily = normalizeFontFamily(font.fontFamily);
+  const fontOptions = useMemo(
+    () => terminalFontOptions(installedFonts, fontFamily),
+    [installedFonts, fontFamily]
+  );
+  const effects = useTerminalThemeStore((s) => s.effects);
+  const setEffects = useTerminalThemeStore((s) => s.setEffects);
   const highlight = useTerminalThemeStore((s) => s.highlight);
   const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
   const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
@@ -217,12 +236,10 @@ export function TerminalThemeTab() {
             </div>
             <div className="w-64 shrink-0">
               <CustomSelect
-                value={normalizeFontFamily(font.fontFamily)}
+                value={fontFamily}
                 onChange={(v) => setFont({ fontFamily: v })}
-                options={TERMINAL_FONT_FAMILIES.map((f, i) => ({
-                  value: f,
-                  label: TERMINAL_FONT_LABELS[i],
-                }))}
+                options={fontOptions}
+                searchable
               />
             </div>
           </div>
@@ -271,6 +288,26 @@ export function TerminalThemeTab() {
 
           <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.fontWeight")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">
+                {t("settings.terminal.fontWeightDesc")}
+              </p>
+            </div>
+            <div className="w-36 shrink-0">
+              <CustomSelect
+                value={String(font.fontWeight)}
+                onChange={(v) => setFont({ fontWeight: Number(v) as TerminalFontWeight })}
+                options={[
+                  { value: "300", label: t("settings.terminal.fontWeightLight") },
+                  { value: "400", label: t("settings.terminal.fontWeightRegular") },
+                  { value: "500", label: t("settings.terminal.fontWeightMedium") },
+                ]}
+              />
+            </div>
+          </div>
+
+          <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-0.5">
               <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.cursorTitle")}</p>
               <p className="text-[11px] text-[var(--text-muted)]">
                 {t("settings.terminal.cursorDesc")}
@@ -310,6 +347,18 @@ export function TerminalThemeTab() {
               checked={gpuRendering}
               onChange={setGpuRendering}
               label={t("settings.terminal.gpuTitle")}
+            />
+          </div>
+
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.cursorWarp")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.cursorWarpDesc")}</p>
+            </div>
+            <Toggle
+              checked={effects.cursorWarp}
+              onChange={(v) => setEffects({ cursorWarp: v })}
+              label={t("settings.terminal.cursorWarp")}
             />
           </div>
         </div>
@@ -446,15 +495,28 @@ export function TerminalThemeTab() {
           </p>
         </div>
 
-        <div className="p-5 flex items-center justify-between gap-4 text-xs">
-          <p className="font-semibold text-[var(--text-primary)]">
-            {t("settings.terminal.clipboardTitle")}
-          </p>
-          <Toggle
-            checked={selectToCopyPaste}
-            onChange={setSelectToCopyPaste}
-            label={t("settings.terminal.clipboardTitle")}
-          />
+        <div className="divide-y divide-[var(--border)] text-xs">
+          <div className="p-5 flex items-center justify-between gap-4">
+            <p className="font-semibold text-[var(--text-primary)]">
+              {t("settings.terminal.clipboardTitle")}
+            </p>
+            <Toggle
+              checked={selectToCopyPaste}
+              onChange={setSelectToCopyPaste}
+              label={t("settings.terminal.clipboardTitle")}
+            />
+          </div>
+          <div className="p-5 flex items-center justify-between gap-4">
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[var(--text-primary)]">{t("settings.terminal.copyShine")}</p>
+              <p className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.copyShineDesc")}</p>
+            </div>
+            <Toggle
+              checked={effects.copyShine}
+              onChange={(v) => setEffects({ copyShine: v })}
+              label={t("settings.terminal.copyShine")}
+            />
+          </div>
         </div>
       </div>
 

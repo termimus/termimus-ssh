@@ -51,6 +51,7 @@ import {
   disposeInputTracker,
 } from "../../lib/inputTracker";
 import { runConfirmationFor, isProductionHost } from "./AiRunConfirmDialog";
+import { TerminalEffects } from "../../lib/terminalEffects";
 import { copyText } from "../../lib/clipboard";
 import { decodeOsc52 } from "../../lib/osc52";
 import {
@@ -60,6 +61,7 @@ import {
   resetExtendedKeyState,
   type ExtendedKeyState,
 } from "../../lib/extendedKeys";
+import { nonLatinControlByte, shortcutKey } from "../../lib/keyboardLayout";
 
 interface XtermViewProps {
   sessionId: string;
@@ -100,6 +102,8 @@ interface TerminalSessionEntry {
   renderer: TerminalRenderer;
   // Keyword highlighting (decoration overlays — never touches the buffer).
   highlighter: TerminalHighlighter | null;
+  /** Cursor and copy animations (canvas overlay). */
+  effects: TerminalEffects;
   // Persist connection progress state across remounts so logs are never lost
   // when the pane layout changes (e.g. split) while a connection is in progress.
   connectionLogs: ConnectionLog[];
@@ -111,6 +115,9 @@ interface TerminalSessionEntry {
 // Keeps active SSH sessions, PTY streams, and terminal buffers alive across
 // React layout reconciliations (splitting, moving tabs, un-splitting, resizing).
 const terminalPool = new Map<string, TerminalSessionEntry>();
+
+/** Animations by terminal, for the copy paths that only know the instance. */
+const terminalEffects = new WeakMap<Terminal, TerminalEffects>();
 
 // App-wide, for the app's lifetime: any change to the highlight settings
 // resumes rules the matcher paused.
@@ -403,6 +410,7 @@ async function handleCopyFromTerminal(
   if (selection) {
     try {
       await copyText(selection);
+      terminalEffects.get(term)?.playCopyShine();
       const count = selection.length;
       onNotify?.(count > 1 ? `Copied to clipboard (${count} chars)` : "Copied to clipboard");
     } catch (err) {
@@ -516,6 +524,7 @@ function bindTerminalShortcuts(
 
     const isMac = checkIsMac();
     const modKey = isMac ? event.metaKey : event.ctrlKey;
+    const key = shortcutKey(event);
 
     // Esc cancels an in-flight inline `# prompt` generation for this terminal.
     if (
@@ -580,8 +589,8 @@ function bindTerminalShortcuts(
 
     // Find / Search: Ctrl+F (Linux/Win) or Cmd+F (Mac)
     if (
-      (isMac && modKey && event.key.toLowerCase() === "f") ||
-      (!isMac && (event.ctrlKey || modKey) && event.key.toLowerCase() === "f")
+      (isMac && modKey && key === "f") ||
+      (!isMac && (event.ctrlKey || modKey) && key === "f")
     ) {
       event.preventDefault();
       onOpenSearch?.();
@@ -590,8 +599,8 @@ function bindTerminalShortcuts(
 
     // Copy: Ctrl+Shift+C (Linux/Win), Ctrl+Insert, or Cmd+C (Mac with selection)
     if (
-      (isMac && modKey && !event.shiftKey && event.key.toLowerCase() === "c" && term.hasSelection()) ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "c") ||
+      (isMac && modKey && !event.shiftKey && key === "c" && term.hasSelection()) ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "c") ||
       (!isMac && event.ctrlKey && event.key === "Insert")
     ) {
       event.preventDefault();
@@ -601,9 +610,9 @@ function bindTerminalShortcuts(
 
     // Paste: Ctrl+Shift+V, Ctrl+V, Shift+Insert, or Cmd+V
     if (
-      (isMac && modKey && !event.shiftKey && event.key.toLowerCase() === "v") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "v") ||
-      (!isMac && event.ctrlKey && !event.shiftKey && event.key.toLowerCase() === "v") ||
+      (isMac && modKey && !event.shiftKey && key === "v") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "v") ||
+      (!isMac && event.ctrlKey && !event.shiftKey && key === "v") ||
       (event.shiftKey && event.key === "Insert")
     ) {
       event.preventDefault();
@@ -614,8 +623,8 @@ function bindTerminalShortcuts(
 
     // Select All: Ctrl+Shift+A (Linux/Win) or Cmd+A (Mac)
     if (
-      (isMac && modKey && event.key.toLowerCase() === "a") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "a")
+      (isMac && modKey && key === "a") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "a")
     ) {
       event.preventDefault();
       term.selectAll();
@@ -624,8 +633,8 @@ function bindTerminalShortcuts(
 
     // Clear Buffer: Ctrl+Shift+K (Linux/Win) or Cmd+Shift+K (Mac)
     if (
-      (isMac && modKey && event.shiftKey && event.key.toLowerCase() === "k") ||
-      (!isMac && event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "k")
+      (isMac && modKey && event.shiftKey && key === "k") ||
+      (!isMac && event.ctrlKey && event.shiftKey && key === "k")
     ) {
       event.preventDefault();
       term.clear();
@@ -665,6 +674,17 @@ function bindTerminalShortcuts(
       return false;
     }
 
+    // Ctrl+letter on a non-Latin layout: xterm does not encode it, so send the
+    // control byte that the same physical key produces on a Latin layout. Stop
+    // the event as xterm does, so Ctrl+K does not also open Quick Connect.
+    const controlByte = nonLatinControlByte(event);
+    if (controlByte !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      term.input(controlByte, true);
+      return false;
+    }
+
     return true;
   });
 }
@@ -685,6 +705,12 @@ export function disposeTerminalSession(sessionId: string) {
 
   try {
     entry.renderer.dispose();
+  } catch {
+    // ignore
+  }
+
+  try {
+    entry.effects.dispose();
   } catch {
     // ignore
   }
@@ -1011,6 +1037,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         fontFamily: initialFont.fontFamily,
         fontSize: initialFont.fontSize,
         lineHeight: initialFont.lineHeight,
+        fontWeight: initialFont.fontWeight,
         letterSpacing: 0,
         scrollback: 5000,
         theme: {
@@ -1208,6 +1235,9 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         }).then((unlisten) => unlistenFns.push(unlisten));
       }
 
+      const effects = new TerminalEffects(term, () => useTerminalThemeStore.getState().effects);
+      terminalEffects.set(term, effects);
+
       entry = {
         term,
         fitAddon,
@@ -1234,6 +1264,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         connectionStep: 1,
         connectionError: null,
         highlighter: null,
+        effects,
       };
       // Keyword highlighting overlays (reads live config from the store).
       const highlighter = new TerminalHighlighter(term, () => {
