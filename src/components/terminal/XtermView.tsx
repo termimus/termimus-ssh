@@ -660,10 +660,12 @@ function bindTerminalShortcuts(
     }
 
     // Ctrl+letter on a non-Latin layout: xterm does not encode it, so send the
-    // control byte that the same physical key produces on a Latin layout.
+    // control byte that the same physical key produces on a Latin layout. Stop
+    // the event as xterm does, so Ctrl+K does not also open Quick Connect.
     const controlByte = nonLatinControlByte(event);
     if (controlByte !== null) {
       event.preventDefault();
+      event.stopPropagation();
       term.input(controlByte, true);
       return false;
     }
