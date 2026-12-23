@@ -98,7 +98,7 @@ interface TerminalSessionEntry {
   extendedKeyState: ExtendedKeyState;
   lastSize: { cols: number; rows: number };
   lastPixelSize?: { width: number; height: number };
-  /** Draws the terminal with WebGL while it is on screen. */
+  /** Draws the terminal with WebGL when GPU rendering is on. */
   renderer: TerminalRenderer;
   // Keyword highlighting (decoration overlays — never touches the buffer).
   highlighter: TerminalHighlighter | null;
@@ -1387,14 +1387,22 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
     return () => cancelAnimationFrame(frame);
   }, [visible, isFocused, sessionId, isLocal]);
 
-  // Hidden terminals give their WebGL context back (see TerminalRenderer).
+  // Hidden terminals keep their WebGL renderer for a while (see TerminalRenderer).
   useEffect(() => {
     const entry = terminalPool.get(sessionId);
     if (!entry) return;
-    if (entry.renderer.setGpu(visible && gpuRendering) && visible) {
+    if (!visible) {
+      entry.renderer.hide(gpuRendering);
+      return;
+    }
+    if (entry.renderer.show(gpuRendering)) {
       fitEntry(entry, sessionId, isLocal);
       lastSizeRef.current = entry.lastSize;
     }
+    // Draw now instead of waiting for the next output.
+    entry.term.refresh(0, entry.term.rows - 1);
+    // Also covers a view that unmounts while its terminal stays in the pool.
+    return () => entry.renderer.hide(true);
   }, [visible, gpuRendering, sessionId, isLocal]);
 
   // React to theme/font/highlight changes from Settings without reconnecting.
