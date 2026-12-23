@@ -5,6 +5,7 @@ import {
   getTerminalTheme,
   type TerminalTheme,
 } from "../lib/terminalThemes";
+import type { TerminalEffectSettings } from "../lib/terminalEffects";
 import {
   defaultHighlightSettings,
   migrateTerminalThemeState,
@@ -50,13 +51,20 @@ export const DEFAULT_TERMINAL_FONT: TerminalFontSettings = {
   cursorBlink: true,
 };
 
+export const DEFAULT_TERMINAL_EFFECTS: TerminalEffectSettings = {
+  cursorWarp: false,
+  copyShine: false,
+};
+
 interface TerminalThemeState {
   themeId: string;
   font: TerminalFontSettings;
+  effects: TerminalEffectSettings;
   highlight: HighlightSettings;
 
   setThemeId: (id: string) => void;
   setFont: (patch: Partial<TerminalFontSettings>) => void;
+  setEffects: (patch: Partial<TerminalEffectSettings>) => void;
   setHighlightSettings: (
     patch: Partial<Omit<HighlightSettings, "disabledBuiltinRules">>
   ) => void;
@@ -105,11 +113,13 @@ export const useTerminalThemeStore = create<TerminalThemeState>()(
     (set, get) => ({
       themeId: DEFAULT_TERMINAL_THEME_ID,
       font: { ...DEFAULT_TERMINAL_FONT },
+      effects: { ...DEFAULT_TERMINAL_EFFECTS },
       highlight: defaultHighlightSettings(),
 
       setThemeId: (id) => set({ themeId: id }),
       setFont: (patch) =>
         set((s) => ({ font: { ...s.font, ...clampFont(patch) } })),
+      setEffects: (patch) => set((s) => ({ effects: { ...s.effects, ...patch } })),
       setHighlightSettings: (patch) =>
         set((s) => ({ highlight: { ...s.highlight, ...patch } })),
       setBuiltinRuleEnabled: (qualifiedId, enabled) =>
@@ -126,6 +136,7 @@ export const useTerminalThemeStore = create<TerminalThemeState>()(
         set({
           themeId: DEFAULT_TERMINAL_THEME_ID,
           font: { ...DEFAULT_TERMINAL_FONT },
+          effects: { ...DEFAULT_TERMINAL_EFFECTS },
           highlight: defaultHighlightSettings(),
         }),
       getTheme: () => getTerminalTheme(get().themeId),

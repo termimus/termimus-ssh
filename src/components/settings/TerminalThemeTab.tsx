@@ -68,6 +68,8 @@ export function TerminalThemeTab() {
   const setThemeId = useTerminalThemeStore((s) => s.setThemeId);
   const font = useTerminalThemeStore((s) => s.font);
   const setFont = useTerminalThemeStore((s) => s.setFont);
+  const effects = useTerminalThemeStore((s) => s.effects);
+  const setEffects = useTerminalThemeStore((s) => s.setEffects);
   const highlight = useTerminalThemeStore((s) => s.highlight);
   const setHighlightSettings = useTerminalThemeStore((s) => s.setHighlightSettings);
   const setBuiltinRuleEnabled = useTerminalThemeStore((s) => s.setBuiltinRuleEnabled);
@@ -296,6 +298,20 @@ export function TerminalThemeTab() {
               <span className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.cursorBlink")}</span>
             </div>
           </div>
+
+          {(["cursorWarp", "copyShine"] as const).map((key) => (
+            <div key={key} className="p-5 flex items-center justify-between gap-4">
+              <div className="space-y-0.5">
+                <p className="font-semibold text-[var(--text-primary)]">{t(`settings.terminal.${key}`)}</p>
+                <p className="text-[11px] text-[var(--text-muted)]">{t(`settings.terminal.${key}Desc`)}</p>
+              </div>
+              <Toggle
+                checked={effects[key]}
+                onChange={(v) => setEffects({ [key]: v })}
+                label={t(`settings.terminal.${key}`)}
+              />
+            </div>
+          ))}
         </div>
       </div>
 

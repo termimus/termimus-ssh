@@ -50,6 +50,7 @@ import {
   disposeInputTracker,
 } from "../../lib/inputTracker";
 import { runConfirmationFor, isProductionHost } from "./AiRunConfirmDialog";
+import { TerminalEffects } from "../../lib/terminalEffects";
 import { copyText } from "../../lib/clipboard";
 import { decodeOsc52 } from "../../lib/osc52";
 import {
@@ -97,6 +98,8 @@ interface TerminalSessionEntry {
   lastPixelSize?: { width: number; height: number };
   // Keyword highlighting (decoration overlays — never touches the buffer).
   highlighter: TerminalHighlighter | null;
+  /** Cursor and copy animations (canvas overlay). */
+  effects: TerminalEffects;
   // Persist connection progress state across remounts so logs are never lost
   // when the pane layout changes (e.g. split) while a connection is in progress.
   connectionLogs: ConnectionLog[];
@@ -108,6 +111,9 @@ interface TerminalSessionEntry {
 // Keeps active SSH sessions, PTY streams, and terminal buffers alive across
 // React layout reconciliations (splitting, moving tabs, un-splitting, resizing).
 const terminalPool = new Map<string, TerminalSessionEntry>();
+
+/** Animations by terminal, for the copy paths that only know the instance. */
+const terminalEffects = new WeakMap<Terminal, TerminalEffects>();
 
 // App-wide, for the app's lifetime: any change to the highlight settings
 // resumes rules the matcher paused.
@@ -395,6 +401,7 @@ async function handleCopyFromTerminal(
   if (selection) {
     try {
       await copyText(selection);
+      terminalEffects.get(term)?.playCopyShine();
       const count = selection.length;
       onNotify?.(count > 1 ? `Copied to clipboard (${count} chars)` : "Copied to clipboard");
     } catch (err) {
@@ -674,6 +681,12 @@ export function disposeTerminalSession(sessionId: string) {
     // ignore
   }
   entry.highlighter = null;
+
+  try {
+    entry.effects.dispose();
+  } catch {
+    // ignore
+  }
 
   try {
     entry.dataDisposable.dispose();
@@ -1193,6 +1206,9 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         }).then((unlisten) => unlistenFns.push(unlisten));
       }
 
+      const effects = new TerminalEffects(term, () => useTerminalThemeStore.getState().effects);
+      terminalEffects.set(term, effects);
+
       entry = {
         term,
         fitAddon,
@@ -1215,6 +1231,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
         connectionStep: 1,
         connectionError: null,
         highlighter: null,
+        effects,
       };
       // Keyword highlighting overlays (reads live config from the store).
       const highlighter = new TerminalHighlighter(term, () => {
