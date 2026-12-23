@@ -77,6 +77,11 @@ export const terminalRu = {
     codePlaceholder: "Шестизначный код",
     codeHint: "Откройте приложение-аутентификатор и введите текущий код.",
     answerPlaceholder: "Введите ответ",
+    securityKeyTitle: "Ключ безопасности",
+    securityKeySubtitle: "Вход на {{target}}",
+    securityKeyTouch: "Коснитесь ключа безопасности, когда он начнёт мигать.",
+    securityKeyPin: "PIN-код ключа безопасности",
+    securityKeyPinHint: "Введите PIN-код физического ключа безопасности, а не пароль от сервера. PIN-код остаётся на этом устройстве и не сохраняется.",
   },
   hostKeyChanged: {
     title: "Ключ хоста изменился",

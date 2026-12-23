@@ -130,13 +130,14 @@ export interface SyncTestResult {
   error?: string;
 }
 
-/** Keyboard-interactive questions from the server (e.g. PAM password + 2FA code). */
+/** Keyboard-interactive questions from the server or a local security-key request. */
 export interface AuthPromptRequest {
   request_id: string;
   target: string;
   name: string;
   instructions: string;
   prompts: { prompt: string; echo: boolean }[];
+  security_key?: "pin" | "touch";
 }
 
 /** Payload of `ssh-host-key-changed`: a server presented a different key than the trusted one. */
