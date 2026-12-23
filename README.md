@@ -75,6 +75,13 @@ Prebuilt installers for every release are published automatically to the **[GitH
 - **Instant Public Key Derivation**: Automatically derive OpenSSH public key lines (`ssh-ed25519`, `ssh-rsa`, `ecdsa`) and SHA256 fingerprints from imported private keys to paste into remote `authorized_keys`.
 - **Private Key Reveal & Copy**: Securely inspect or copy decrypted private keys on demand when the vault is unlocked, protected with privacy blur.
 - **Password Identities**: Store reusable username & password combinations to assign across multiple hosts without re-typing.
+- **FIDO2 SSH keys (Linux)**: Use an existing OpenSSH `ecdsa-sk` or `ed25519-sk` identity on a USB security key such as a YubiKey.
+
+In **Keychain → Add Key**, import the OpenSSH handle file (for example `id_ed25519_sk`, **not** `id_ed25519_sk.pub`). Enter its file passphrase if it is encrypted. Assign the Keychain item to your host and connect with the key plugged in. Touch it when it blinks; if asked for a security-key PIN, enter the PIN for the token, not the server password.
+
+Security keys need the system `libfido2` library. The Debian package installs it (`libfido2-1`) when you install with APT. The AppImage does not include it: install it from your distribution (`libfido2-1` on Debian/Ubuntu, `libfido2` on Fedora and Arch). If the key isn't detected, check that your distribution's FIDO2 udev rules grant your signed-in desktop user access to it. Do not run Termimus as root. For ambiguous PIN-protected credentials, unplug other security keys before retrying.
+
+The vault stores the OpenSSH handle, never the token's private key or PIN. SSH user certificates, SSH agent forwarding, PIV/PKCS#11 and token enrollment are not part of this feature.
 
 ### 🌐 Port Forwarding & SSH Tunnels
 - **Multi-Type Tunnels**: Support for Local (`-L`), Remote (`-R`), and Dynamic SOCKS5 (`-D`) port forwarding, with tunnels auto-stopping and reporting when the SSH connection drops.
