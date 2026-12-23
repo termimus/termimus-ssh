@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Installed fonts in the terminal** — Settings → Terminal & Theme → Font
   Family now also lists the monospaced fonts installed on your computer, such
-  as Nerd Font versions of Source Code Pro or Hack, with a search box.
+  as Nerd Font versions of Source Code Pro or Hack, with a search box. (#109)
 
 ### Changed
 
