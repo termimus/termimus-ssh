@@ -163,7 +163,7 @@ export function TerminalThemeTab() {
                   <span className="font-mono text-[var(--secondary)]">
                     {theme.suggestedFont.familyLabel}
                   </span>{" "}
-                  · {theme.suggestedFont.size.toFixed(1)}pt · line height{" "}
+                  · {theme.suggestedFont.size.toFixed(1)}px · line height{" "}
                   {theme.suggestedFont.lineHeight.toFixed(2)} — tuned for this
                   theme.
                 </p>
@@ -230,7 +230,7 @@ export function TerminalThemeTab() {
               <p className="font-semibold text-[var(--text-primary)]">
                 {t("settings.terminal.fontSize")}{" "}
                 <span className="font-mono text-[var(--primary)]">
-                  {font.fontSize.toFixed(1)}pt
+                  {font.fontSize.toFixed(1)}px
                 </span>
               </p>
               <p className="text-[11px] text-[var(--text-muted)]">{t("settings.terminal.fontSizeRange")}</p>
