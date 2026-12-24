@@ -16,13 +16,9 @@ export const aiEn = {
     deleteMessage: "Are you sure you want to delete AI provider \"{{name}}\"?",
     deleteFailed: "Failed to delete AI provider: {{error}}",
     activateFailed: "Failed to activate AI provider: {{error}}",
-    overviewTitle: "AI Terminal Copilot & BYOK",
     overviewDesc:
-      "Bring Your Own Key (BYOK) for DeepSeek, OpenAI, Anthropic, or run 100% offline with local Ollama. All API keys are encrypted at rest with AES-256-GCM via the Termimus Security Vault.",
+      "Turns plain words into commands and explains errors in your terminal ({{shortcut}}). Use your own API key, encrypted in your vault, or run models offline with Ollama.",
     addProvider: "Add Provider",
-    badgeVault: "Vault Encrypted Secrets",
-    badgeOllama: "Ollama Offline Ready",
-    badgeInline: "Inline Copilot ({{shortcut}})",
     configuredProviders: "Configured Providers ({{total}})",
     emptyTitle: "No AI Provider configured",
     emptyDesc:

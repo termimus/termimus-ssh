@@ -1,19 +1,21 @@
 import { useState, useEffect } from "react";
 import {
   X,
-  Sparkles,
   CheckCircle2,
   AlertTriangle,
   Loader2,
   Eye,
   EyeOff,
   Server,
+  Plug,
 } from "lucide-react";
 import { AiProviderSummary, AiProviderInput } from "../../lib/api";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useAiStore } from "../../stores/useAiStore";
 import { useVaultStore } from "../../stores/useVaultStore";
+import { detectAiBrand, type AiBrand } from "../../lib/aiBrand";
+import { AiBrandIcon } from "../ui/AiBrandIcon";
 import { ModelCombobox } from "./ModelCombobox";
 
 interface AiProviderModalProps {
@@ -29,12 +31,15 @@ interface ProviderPreset {
   baseUrl: string;
   defaultModel: string;
   keyHelp: string;
+  /** Left out for the custom preset, which stands for any service. */
+  brand?: AiBrand;
 }
 
 const PRESETS: ProviderPreset[] = [
   {
     id: "deepseek",
-    name: "DeepSeek (V3 / R1)",
+    brand: "deepseek",
+    name: "DeepSeek",
     type: "openai_compatible",
     baseUrl: "https://api.deepseek.com/v1",
     defaultModel: "deepseek-chat",
@@ -42,7 +47,8 @@ const PRESETS: ProviderPreset[] = [
   },
   {
     id: "openai",
-    name: "OpenAI (GPT-4o)",
+    brand: "openai",
+    name: "OpenAI",
     type: "openai_compatible",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o-mini",
@@ -50,7 +56,8 @@ const PRESETS: ProviderPreset[] = [
   },
   {
     id: "ollama",
-    name: "Ollama (100% Local)",
+    brand: "ollama",
+    name: "Ollama",
     type: "ollama",
     baseUrl: "http://localhost:11434/v1",
     defaultModel: "qwen2.5-coder:7b",
@@ -58,7 +65,8 @@ const PRESETS: ProviderPreset[] = [
   },
   {
     id: "anthropic",
-    name: "Anthropic Claude",
+    brand: "claude",
+    name: "Claude",
     type: "anthropic",
     baseUrl: "https://api.anthropic.com/v1",
     defaultModel: "claude-3-5-haiku-20241022",
@@ -66,7 +74,7 @@ const PRESETS: ProviderPreset[] = [
   },
   {
     id: "custom",
-    name: "Custom (OpenAI-Compatible)",
+    name: "Custom",
     type: "openai_compatible",
     baseUrl: "https://api.groq.com/openai/v1",
     defaultModel: "llama-3.3-70b-versatile",
@@ -108,12 +116,14 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
       setModelName(initialData.model_name);
       setIsActive(initialData.is_active);
       setApiKey(""); // Keep empty to preserve existing
-      setSelectedPreset("custom");
+      setSelectedPreset(
+        PRESETS.find((p) => p.brand && p.baseUrl === initialData.base_url)?.id ?? "custom"
+      );
     } else {
       // Default to DeepSeek preset
       const p = PRESETS[0];
       setSelectedPreset(p.id);
-      setName("DeepSeek");
+      setName(p.name);
       setProviderType(p.type);
       setBaseUrl(p.baseUrl);
       setModelName(p.defaultModel);
@@ -209,10 +219,10 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
       <div className="w-full max-w-lg rounded-2xl border border-[var(--border)] bg-[var(--surface-container)] shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] bg-[var(--surface-container-high)]/40">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] bg-[var(--surface-high)]/40">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-[var(--primary)]/10 text-[var(--primary)] border border-[var(--primary)]/20">
-              <Sparkles className="w-5 h-5" />
+            <div className="p-2 rounded-xl border border-[var(--border)] bg-[var(--surface-high)] text-[var(--text-primary)]">
+              <AiBrandIcon brand={detectAiBrand(currentInput())} size={20} />
             </div>
             <div>
               <h3 className="text-base font-semibold text-[var(--text-primary)]">
@@ -226,7 +236,7 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
           <button
             onClick={onClose}
             type="button"
-            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-highest)] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -247,15 +257,22 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
                     key={p.id}
                     type="button"
                     onClick={() => handlePresetChange(p.id)}
-                    className={`px-3 py-2 text-xs font-medium rounded-xl border text-left transition-all cursor-pointer ${
+                    className={`flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-xl border text-left transition-all cursor-pointer ${
                       active
                         ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)] shadow-xs"
-                        : "border-[var(--border)] bg-[var(--surface-low)] text-[var(--text-secondary)] hover:bg-[var(--surface-container-high)] hover:text-[var(--text-primary)]"
+                        : "border-[var(--border)] bg-[var(--surface-low)] text-[var(--text-secondary)] hover:bg-[var(--surface-high)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <div className="font-semibold truncate">{p.name}</div>
-                    <div className="text-[10px] text-[var(--text-muted)] capitalize truncate">
-                      {p.type === "openai_compatible" ? t("ai.provider.openaiApi") : p.type}
+                    {p.brand ? (
+                      <AiBrandIcon brand={p.brand} size={18} className="text-[var(--text-primary)]" />
+                    ) : (
+                      <Plug size={18} className="shrink-0 text-[var(--text-muted)]" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="font-semibold truncate">{p.name}</div>
+                      <div className="text-[10px] text-[var(--text-muted)] capitalize truncate">
+                        {p.type === "openai_compatible" ? t("ai.provider.openaiApi") : p.type}
+                      </div>
                     </div>
                   </button>
                 );
@@ -393,7 +410,7 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
               type="button"
               onClick={handleTest}
               disabled={isTesting || !baseUrl.trim() || !modelName.trim()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] disabled:opacity-50 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-low)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               {isTesting ? (
                 <>
@@ -412,7 +429,7 @@ export function AiProviderModal({ isOpen, onClose, initialData }: AiProviderModa
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl text-xs font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition-colors cursor-pointer"
               >
                 {t("common.cancel")}
               </button>

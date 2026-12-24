@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **AI Copilot look** — AI providers now show the logo of their service or model,
+  such as OpenAI, Claude, DeepSeek or Ollama, in Settings and the Copilot panel.
+  AI Copilot has its own icon, and its settings page is simpler.
 - **Known Hosts in the sidebar** — the trusted host keys list moved from Settings
   to its own Known Hosts page in the sidebar, with a search box. (#116)
 - **Deleting a group** now moves its hosts and subgroups up to the parent

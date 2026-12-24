@@ -18,8 +18,8 @@ import {
   RefreshCw,
   Check,
   Search,
-  Sparkles,
 } from "lucide-react";
+import { CopilotIcon } from "../ui/CopilotIcon";
 import { api, type Host } from "../../lib/api";
 import { useSessionStore, ADHOC_HOST_PREFIX } from "../../stores/useSessionStore";
 import { useHostStore } from "../../stores/useHostStore";
@@ -1478,7 +1478,7 @@ export function XtermView({ sessionId, hostId, visible, isFocused = true }: Xter
             className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 hover:bg-[var(--primary)] hover:text-black transition-colors group cursor-pointer"
           >
             <div className="flex items-center gap-2">
-              <Sparkles size={13} className="text-[var(--primary)] group-hover:text-black" />
+              <CopilotIcon size={13} className="text-[var(--primary)] group-hover:text-black" />
               <span>{t("settings.tabs.ai")}</span>
             </div>
             <span className="text-[10px] font-mono text-[var(--text-muted)] group-hover:text-black/70">

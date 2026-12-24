@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import {
-  Sparkles,
   Loader2,
   X,
   ShieldAlert,
@@ -9,6 +8,7 @@ import {
   Ban,
   PanelRightOpen,
 } from "lucide-react";
+import { CopilotIcon } from "../ui/CopilotIcon";
 import { Trans, useTranslation } from "react-i18next";
 import { useAiStore } from "../../stores/useAiStore";
 
@@ -75,7 +75,7 @@ export function InlineAiStatus({ sessionId }: { sessionId: string }) {
           ) : cmd ? (
             <ShieldCheck size={13} />
           ) : (
-            <Sparkles size={13} />
+            <CopilotIcon size={13} />
           )}
         </div>
 
@@ -123,7 +123,7 @@ export function InlineAiStatus({ sessionId }: { sessionId: string }) {
             <div className="text-[10px] text-[var(--text-muted)]">
               <Trans
                 i18nKey="ai.inline.escToCancel"
-                components={{ kbd: <kbd className="rounded bg-[var(--surface-container-high)] px-1 font-mono" /> }}
+                components={{ kbd: <kbd className="rounded bg-[var(--surface-high)] px-1 font-mono" /> }}
               />
             </div>
           )}
@@ -135,7 +135,7 @@ export function InlineAiStatus({ sessionId }: { sessionId: string }) {
                 openSidebar(sessionId);
                 setInline(sessionId, null);
               }}
-              className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-current/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-[var(--surface-container-high)] cursor-pointer"
+              className="mt-0.5 inline-flex items-center gap-1 rounded-md border border-current/30 px-1.5 py-0.5 text-[10px] font-medium hover:bg-[var(--surface-high)] cursor-pointer"
             >
               <PanelRightOpen size={11} /> {t("ai.inline.openCopilot")}
             </button>

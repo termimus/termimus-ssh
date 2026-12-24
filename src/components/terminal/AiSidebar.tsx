@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
-  Sparkles,
   Trash2,
   Settings,
   ShieldCheck,
@@ -40,6 +39,9 @@ import { api, AiRiskLevel, TerminalEnvironment } from "../../lib/api";
 import { AiMarkdown, CodeBlockActions } from "./AiMarkdown";
 import { getTerminalBufferSlice, focusTerminalSession } from "./XtermView";
 import { AiProviderModal } from "../settings/AiProviderModal";
+import { AiBrandIcon } from "../ui/AiBrandIcon";
+import { CopilotIcon } from "../ui/CopilotIcon";
+import { detectAiBrand } from "../../lib/aiBrand";
 import { buildAiRequest, isInsertableCommand } from "../../lib/aiContext";
 import { RightPanelTabs, RightPanelCloseButton } from "./RightPanelTabs";
 import {
@@ -308,11 +310,11 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
       </div>
 
       {/* ── Active Provider & Target Terminal Context ────────────────────────── */}
-      <div className="p-2.5 border-b border-[var(--border)]/60 bg-[var(--surface-container-lowest)]/50 space-y-2 text-xs">
+      <div className="p-2.5 border-b border-[var(--border)]/60 bg-[var(--canvas)]/50 space-y-2 text-xs">
         <div className="flex items-center justify-between gap-2">
           {activeProvider ? (
             <div className="flex items-center gap-1.5 min-w-0 font-mono text-[11px] text-[var(--text-secondary)]">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--primary)] shadow-[0_0_6px_var(--primary)] shrink-0" />
+              <AiBrandIcon brand={detectAiBrand(activeProvider)} size={13} className="text-[var(--text-primary)]" />
               <span className="font-medium truncate text-[var(--text-primary)]">
                 {activeProvider.name}
               </span>
@@ -402,7 +404,7 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
         {history.length === 0 && liveRuns.length === 0 && (
           <div className="py-8 px-2 text-center">
             <div className="w-10 h-10 rounded-2xl bg-[var(--primary)]/10 text-[var(--primary)] border border-[var(--primary)]/20 flex items-center justify-center mx-auto mb-3 shadow-xs">
-              <Sparkles className="w-5 h-5" />
+              <CopilotIcon className="w-5 h-5" />
             </div>
             <h4 className="text-xs font-semibold text-[var(--text-primary)]">
               {mode === "generate" ? t("ai.sidebar.emptyGenerateTitle") : t("ai.sidebar.emptyExplainTitle")}
@@ -437,7 +439,7 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
                     inputRef.current?.focus();
                   }}
                   title={full}
-                  className="w-full text-left p-1.5 rounded-lg border border-[var(--border)]/60 bg-[var(--surface-container-low)] hover:border-[var(--primary)]/50 hover:text-[var(--primary)] transition-all cursor-pointer truncate"
+                  className="w-full text-left p-1.5 rounded-lg border border-[var(--border)]/60 bg-[var(--surface-low)] hover:border-[var(--primary)]/50 hover:text-[var(--primary)] transition-all cursor-pointer truncate"
                 >
                   {short}
                 </button>
@@ -474,7 +476,7 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
       </div>
 
       {/* ── Prompt Composer & Context Controls ───────────────────────────────── */}
-      <div className="p-3 border-t border-[var(--border)] bg-[var(--surface-container-lowest)]">
+      <div className="p-3 border-t border-[var(--border)] bg-[var(--canvas)]">
         <form onSubmit={handleSubmit} className="space-y-2">
           <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
             <label className="flex items-center gap-1.5 cursor-pointer select-none hover:text-[var(--text-secondary)]">
@@ -499,7 +501,7 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
                 type="button"
                 onClick={() => setFollowUp(null)}
                 title={t("ai.sidebar.cancelFollowUp")}
-                className="ml-auto shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] cursor-pointer"
+                className="ml-auto shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -549,13 +551,13 @@ export function AiSidebar({ active = true }: { active?: boolean }) {
               <Trans
                 i18nKey="ai.sidebar.tipInline"
                 values={{ shortcut: AI_COPILOT_SHORTCUT_LABEL }}
-                components={{ kbd: <kbd className="font-mono bg-[var(--surface-container-high)] px-1 rounded" /> }}
+                components={{ kbd: <kbd className="font-mono bg-[var(--surface-high)] px-1 rounded" /> }}
               />
             </span>
             <span>
               <Trans
                 i18nKey="ai.sidebar.tipKeys"
-                components={{ kbd: <kbd className="font-mono bg-[var(--surface-container-high)] px-1 rounded" /> }}
+                components={{ kbd: <kbd className="font-mono bg-[var(--surface-high)] px-1 rounded" /> }}
               />
             </span>
           </div>
@@ -613,13 +615,13 @@ function HistoryCard({
 
   return (
     <div
-      className={`p-3 rounded-xl border bg-[var(--surface-container-low)] space-y-2 text-xs shadow-xs transition-colors ${
+      className={`p-3 rounded-xl border bg-[var(--surface-low)] space-y-2 text-xs shadow-xs transition-colors ${
         isFollowUpTarget ? "border-[var(--primary)]/60" : "border-[var(--border)]/80"
       }`}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
-          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--surface-container-high)] text-[var(--text-secondary)] uppercase">
+          <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--surface-high)] text-[var(--text-secondary)] uppercase">
             {t(`ai.mode.${item.mode}`)}
           </span>
           <span className="text-[10px] text-[var(--text-muted)] font-mono">{item.timestamp}</span>
@@ -701,7 +703,7 @@ function HistoryCard({
               <button
                 type="button"
                 onClick={() => onCopy(item.result, item.id)}
-                className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer"
+                className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition-colors cursor-pointer"
                 title={item.mode === "explain" ? t("ai.sidebar.copyAnswer") : t("common.copy")}
               >
                 {isCopied ? (
@@ -722,7 +724,7 @@ function HistoryCard({
                         ? t("ai.sidebar.insertTitle")
                         : t("ai.sidebar.insertMultiline")
                     }
-                    className="disabled:opacity-40 disabled:cursor-not-allowed px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-low)] text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] flex items-center gap-1 transition-colors cursor-pointer"
+                    className="disabled:opacity-40 disabled:cursor-not-allowed px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-low)] text-[10px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] flex items-center gap-1 transition-colors cursor-pointer"
                   >
                     <ArrowRight className="w-3 h-3" />
                     {t("ai.sidebar.insert")}
@@ -766,13 +768,13 @@ function LiveRunCard({ run, detecting }: { run: AiLiveRun; detecting: boolean })
   const text = isGen ? extractStreamingCommand(run.stream) : run.stream;
 
   return (
-    <div className="p-3 rounded-2xl border border-[var(--primary)]/40 bg-[var(--surface-container-low)] shadow-sm animate-in fade-in duration-150 space-y-2">
+    <div className="p-3 rounded-2xl border border-[var(--primary)]/40 bg-[var(--surface-low)] shadow-sm animate-in fade-in duration-150 space-y-2">
       <div className="flex items-center gap-1.5">
         <span className="text-[10px] font-semibold text-[var(--primary)] uppercase tracking-wider flex items-center gap-1.5">
           <Loader2 className="w-3 h-3 animate-spin" />
           {detecting && !text ? t("ai.sidebar.detectingEnv") : t("ai.sidebar.synthesizing")}
         </span>
-        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--surface-container-high)] text-[var(--text-secondary)] uppercase">
+        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--surface-high)] text-[var(--text-secondary)] uppercase">
           {t(`ai.mode.${run.mode}`)}
         </span>
       </div>

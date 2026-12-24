@@ -13,8 +13,8 @@ import {
   Palette,
   Cloud,
   SlidersHorizontal,
-  Sparkles,
 } from "lucide-react";
+import { CopilotIcon } from "../ui/CopilotIcon";
 import { useTranslation } from "react-i18next";
 import { GeneralTab } from "./GeneralTab";
 import { BackupRestoreSection } from "../vault/BackupRestoreSection";
@@ -50,7 +50,7 @@ export function SettingsView() {
     { id: "security", label: t("settings.tabs.security"), icon: Lock },
     { id: "terminal", label: t("settings.tabs.terminal"), icon: Palette },
     { id: "sync", label: t("settings.tabs.sync"), icon: Cloud },
-    { id: "ai", label: t("settings.tabs.ai"), icon: Sparkles },
+    { id: "ai", label: t("settings.tabs.ai"), icon: CopilotIcon },
     { id: "backup", label: t("settings.tabs.backup"), icon: Archive },
   ];
 

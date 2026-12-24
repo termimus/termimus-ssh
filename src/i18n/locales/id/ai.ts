@@ -18,13 +18,9 @@ export const aiId: typeof aiEn = {
     deleteMessage: "Yakin ingin menghapus provider AI \"{{name}}\"?",
     deleteFailed: "Gagal menghapus provider AI: {{error}}",
     activateFailed: "Gagal mengaktifkan provider AI: {{error}}",
-    overviewTitle: "AI Terminal Copilot & BYOK",
     overviewDesc:
-      "Gunakan API key Anda sendiri (BYOK) untuk DeepSeek, OpenAI, Anthropic, atau jalankan 100% offline dengan Ollama lokal. Semua API key dienkripsi saat disimpan dengan AES-256-GCM melalui Brankas Keamanan Termimus.",
+      "Mengubah kalimat biasa menjadi perintah dan menjelaskan error di terminal Anda ({{shortcut}}). Gunakan API key sendiri yang dienkripsi di brankas, atau jalankan model secara offline dengan Ollama.",
     addProvider: "Tambah Provider",
-    badgeVault: "Rahasia Terenkripsi Brankas",
-    badgeOllama: "Siap Offline dengan Ollama",
-    badgeInline: "Copilot Inline ({{shortcut}})",
     configuredProviders: "Provider Terkonfigurasi ({{total}})",
     emptyTitle: "Belum ada provider AI",
     emptyDesc:

@@ -121,7 +121,7 @@ function renderInline(text: string): React.ReactNode[] {
       out.push(
         <code
           key={key++}
-          className="rounded bg-[var(--surface-container-high)] px-1 py-px font-mono text-[0.95em] text-[var(--primary)] [overflow-wrap:anywhere]"
+          className="rounded bg-[var(--surface-high)] px-1 py-px font-mono text-[0.95em] text-[var(--primary)] [overflow-wrap:anywhere]"
         >
           {m[1]}
         </code>
@@ -243,7 +243,7 @@ function CodeBlock({
 
   return (
     <div className="overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--canvas)] shadow-inner">
-      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)]/60 bg-[var(--surface-container-lowest)] px-2 py-0.5 select-none">
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)]/60 bg-[var(--canvas)] px-2 py-0.5 select-none">
         <span className="font-mono text-[9px] uppercase tracking-wider text-[var(--text-muted)]">
           {lang || "shell"}
         </span>
@@ -253,7 +253,7 @@ function CodeBlock({
               type="button"
               onClick={copy}
               title={t("common.copy")}
-              className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-container-high)] hover:text-[var(--text-primary)]"
+              className="cursor-pointer rounded p-0.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-high)] hover:text-[var(--text-primary)]"
             >
               {copied ? <Check className="h-3 w-3 text-[var(--success)]" /> : <Copy className="h-3 w-3" />}
             </button>
@@ -263,7 +263,7 @@ function CodeBlock({
                 onClick={() => actions.onInsert?.(command)}
                 disabled={!canInsert}
                 title={canInsert ? t("ai.sidebar.insertTitle") : t("ai.sidebar.insertMultiline")}
-                className="flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-container-high)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-high)] hover:text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <ArrowRight className="h-3 w-3" />
                 {t("ai.sidebar.insert")}

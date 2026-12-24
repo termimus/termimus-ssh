@@ -1,12 +1,8 @@
 import { useState, useEffect } from "react";
 import {
-  Sparkles,
   Plus,
   Trash2,
   Edit2,
-  Shield,
-  Cpu,
-  Server,
   KeyRound,
 } from "lucide-react";
 import { AiProviderSummary } from "../../lib/api";
@@ -14,6 +10,9 @@ import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import { useAiStore, AI_COPILOT_SHORTCUT_LABEL } from "../../stores/useAiStore";
 import { useConfirmStore } from "../../stores/useConfirmStore";
+import { detectAiBrand } from "../../lib/aiBrand";
+import { AiBrandIcon } from "../ui/AiBrandIcon";
+import { CopilotIcon } from "../ui/CopilotIcon";
 import { AiProviderModal } from "./AiProviderModal";
 
 export function AiSettingsTab() {
@@ -80,18 +79,18 @@ export function AiSettingsTab() {
         </div>
       )}
       {/* Overview Card */}
-      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-container-low)] p-5">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-low)] p-5 shadow-sm">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="p-2.5 rounded-xl bg-[var(--primary)]/10 text-[var(--primary)] border border-[var(--primary)]/20 shrink-0">
-              <Sparkles className="w-5 h-5" />
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[var(--primary)]/15 text-[var(--primary)] shrink-0">
+              <CopilotIcon size={22} />
             </div>
             <div>
               <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                {t("ai.settings.overviewTitle")}
+                {t("settings.tabs.ai")}
               </h3>
               <p className="text-xs text-[var(--text-muted)] mt-1 max-w-xl leading-relaxed">
-                {t("ai.settings.overviewDesc")}
+                {t("ai.settings.overviewDesc", { shortcut: AI_COPILOT_SHORTCUT_LABEL })}
               </p>
             </div>
           </div>
@@ -105,22 +104,6 @@ export function AiSettingsTab() {
             {t("ai.settings.addProvider")}
           </button>
         </div>
-
-        {/* Feature Badges */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4 pt-4 border-t border-[var(--border)]/60 text-xs">
-          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-            <Shield className="w-4 h-4 text-[var(--success)] shrink-0" />
-            <span>{t("ai.settings.badgeVault")}</span>
-          </div>
-          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-            <Cpu className="w-4 h-4 text-[var(--secondary)] shrink-0" />
-            <span>{t("ai.settings.badgeOllama")}</span>
-          </div>
-          <div className="flex items-center gap-2 text-[var(--text-secondary)]">
-            <Server className="w-4 h-4 text-[var(--primary)] shrink-0" />
-            <span>{t("ai.settings.badgeInline", { shortcut: AI_COPILOT_SHORTCUT_LABEL })}</span>
-          </div>
-        </div>
       </div>
 
       {/* Configured Providers List */}
@@ -132,8 +115,8 @@ export function AiSettingsTab() {
         </div>
 
         {providers.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-[var(--border)] p-8 text-center bg-[var(--surface-container-lowest)]/40">
-            <Sparkles className="w-8 h-8 text-[var(--text-muted)] mx-auto mb-2 opacity-50" />
+          <div className="rounded-2xl border border-dashed border-[var(--border)] p-8 text-center bg-[var(--canvas)]/40">
+            <CopilotIcon className="w-8 h-8 text-[var(--text-muted)] mx-auto mb-2 opacity-50" />
             <p className="text-sm font-medium text-[var(--text-secondary)]">{t("ai.settings.emptyTitle")}</p>
             <p className="text-xs text-[var(--text-muted)] mt-1 mb-4 max-w-sm mx-auto">
               {t("ai.settings.emptyDesc")}
@@ -155,18 +138,12 @@ export function AiSettingsTab() {
                 className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-4 ${
                   p.is_active
                     ? "border-[var(--primary)]/50 bg-[var(--primary)]/5 shadow-xs"
-                    : "border-[var(--border)] bg-[var(--surface-container-low)] hover:border-[var(--border)]/80"
+                    : "border-[var(--border)] bg-[var(--surface-low)] hover:border-[var(--border)]/80"
                 }`}
               >
-                <div className="flex items-start gap-3.5 min-w-0">
-                  <div
-                    className={`p-2 rounded-xl mt-0.5 shrink-0 ${
-                      p.is_active
-                        ? "bg-[var(--primary)]/20 text-[var(--primary)] border border-[var(--primary)]/30"
-                        : "bg-[var(--surface-container-high)] text-[var(--text-muted)]"
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4" />
+                <div className="flex items-center gap-3.5 min-w-0">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-high)] text-[var(--text-primary)]">
+                    <AiBrandIcon brand={detectAiBrand(p)} size={20} />
                   </div>
 
                   <div className="min-w-0">
@@ -179,7 +156,7 @@ export function AiSettingsTab() {
                           {t("ai.settings.activeBadge")}
                         </span>
                       )}
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--surface-container-high)] text-[var(--text-muted)] capitalize">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-[var(--surface-high)] text-[var(--text-muted)] capitalize">
                         {p.provider_type === "openai_compatible" ? t("ai.settings.openaiCompatible") : p.provider_type}
                       </span>
                       {p.has_api_key && (
@@ -202,7 +179,7 @@ export function AiSettingsTab() {
                     <button
                       type="button"
                       onClick={() => void handleSetActive(p.id)}
-                      className="px-2.5 py-1 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--surface-low)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer"
+                      className="px-2.5 py-1 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--surface-high)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-highest)] transition-colors cursor-pointer"
                     >
                       {t("ai.settings.setActive")}
                     </button>
@@ -210,7 +187,7 @@ export function AiSettingsTab() {
                   <button
                     type="button"
                     onClick={() => handleOpenEdit(p)}
-                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-container-high)] transition-colors cursor-pointer"
+                    className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--surface-high)] transition-colors cursor-pointer"
                     title={t("ai.settings.editProvider")}
                   >
                     <Edit2 className="w-4 h-4" />
