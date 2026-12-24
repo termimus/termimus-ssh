@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   install a new version without opening the browser. Termimus checks the
   download's signature, and restarts only when you say so, after showing which
   sessions and tunnels will end. Versions before this one need one last manual
-  update.
+  update. (#118)
 
 - **One-command install** — install or update Termimus on Linux, macOS and
   Windows by pasting one command from the README. It picks the right installer
