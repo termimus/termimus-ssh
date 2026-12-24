@@ -38,7 +38,7 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
   const keychainCount = useKeychainStore((s) => s.items.length);
   const knownHostCount = useKnownHostsStore((s) => s.knownHosts.length);
   const presetCount = useWorkspaceStore((s) => s.presets.length);
-  const { currentVersion, latestVersion, hasUpdate, releaseUrl } = useUpdateStore();
+  const { currentVersion, latestVersion, hasUpdate, releaseUrl, canInstall } = useUpdateStore();
 
   const navItems: {
     icon: typeof Server;
@@ -171,8 +171,8 @@ export function Sidebar({ activeNav, onNavChange }: SidebarProps) {
             {hasUpdate ? (
               <button
                 type="button"
-                onClick={() => openExternalUrl(releaseUrl)}
-                title={`Update available: v${latestVersion}. Click to open release page.`}
+                onClick={() => (canInstall ? onNavChange("settings") : openExternalUrl(releaseUrl))}
+                title={t("settings.general.updateAvailable", { version: latestVersion })}
                 className="group/upd flex items-center gap-1 font-mono text-[10px] text-[var(--primary)] hover:underline cursor-pointer font-semibold transition-colors"
               >
                 <span className="inline-flex rounded-full h-1.5 w-1.5 bg-[var(--primary)]" />

@@ -110,6 +110,12 @@ Four virtual machines run simultaneously using `tauri-apps/tauri-action@v1` (Nod
 
 > ⏳ Estimated build time: **12–20 minutes** (native Rust compilation on each platform).
 
+**In-app updates.** The same jobs sign every installer (`.sig` files) and write `latest.json`, which the Update button in the app reads from the latest *published* release. Before publishing the draft, check that `latest.json` is attached and lists `linux`, `darwin` and `windows` entries; do not delete it or the `.sig` files.
+
+- The signing key is in the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; its public half is `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`.
+- **Keep a backup of the key and its password outside GitHub.** Installed apps only accept updates signed with it: if it is lost, every user has to install the next release by hand.
+- Local builds are not signed and need no key. Signing is turned on by `src-tauri/tauri.release.conf.json`, which only the workflow uses.
+
 ### B. Docker Image Build (`.github/workflows/docker.yml`)
 Builds a multi-architecture container (`linux/amd64` + `linux/arm64`) for the Go sync server and publishes to GitHub Container Registry:
 

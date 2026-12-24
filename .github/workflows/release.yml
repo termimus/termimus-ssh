@@ -16,13 +16,13 @@ jobs:
       matrix:
         include:
           - platform: 'ubuntu-22.04'
-            args: '--bundles deb,rpm,appimage'
+            args: '--bundles deb,rpm,appimage --config src-tauri/tauri.release.conf.json'
           - platform: 'ubuntu-22.04-arm'
-            args: '--bundles deb,rpm,appimage'
+            args: '--bundles deb,rpm,appimage --config src-tauri/tauri.release.conf.json'
           - platform: 'macos-latest'
-            args: '--target universal-apple-darwin'
+            args: '--target universal-apple-darwin --config src-tauri/tauri.release.conf.json'
           - platform: 'windows-latest'
-            args: '--bundles msi,nsis'
+            args: '--bundles msi,nsis --config src-tauri/tauri.release.conf.json'
 
     runs-on: ${{ matrix.platform }}
 
@@ -62,10 +62,14 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the files the in-app updater downloads (see RELEASE.md)
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Termimus ${{ github.ref_name }}'
           releaseBody: 'See the CHANGELOG or commit history for details on this release. Installers for Linux (.deb, .rpm, .AppImage; x64 and ARM64), macOS (.dmg, universal binary), and Windows (.msi, .exe) are attached below.'
           releaseDraft: true
           prerelease: false
+          updaterJsonPreferNsis: true
           args: ${{ matrix.args }}

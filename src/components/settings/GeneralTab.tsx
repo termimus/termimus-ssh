@@ -1,7 +1,12 @@
+import { useShallow } from "zustand/react/shallow";
 import { Globe, Cpu, Shield, Layers, Server, ArrowUpCircle, CheckCircle2, RotateCw, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useSettingsStore } from "../../stores/useSettingsStore";
 import { useUpdateStore } from "../../stores/useUpdateStore";
+import { useSessionStore } from "../../stores/useSessionStore";
+import { useSftpStore } from "../../stores/useSftpStore";
+import { useTunnelStore } from "../../stores/useTunnelStore";
+import { useConfirmStore } from "../../stores/useConfirmStore";
 import { SupportedLanguage, SUPPORTED_LANGUAGES } from "../../i18n";
 import { CustomSelect } from "../ui/CustomSelect";
 import { openExternalUrl } from "../../lib/openUrl";
@@ -10,8 +15,38 @@ import kofiIcon from "../../assets/kofi.png";
 export function GeneralTab() {
   const { t } = useTranslation();
   const { language, setLanguage } = useSettingsStore();
-  const { currentVersion, latestVersion, hasUpdate, releaseUrl, isChecking, checkForUpdates } =
-    useUpdateStore();
+  const {
+    currentVersion,
+    latestVersion,
+    hasUpdate,
+    releaseUrl,
+    isChecking,
+    checkForUpdates,
+    canInstall,
+    installPhase,
+    downloadPercent,
+    installError,
+    downloadUpdate,
+    installUpdate,
+  } = useUpdateStore(useShallow((s) => s));
+
+  function confirmRestart() {
+    const sessions = useSessionStore.getState().tabs.filter((tab) => tab.connected).length;
+    const tunnels = useTunnelStore.getState().activeRuleIds.size;
+    const lines = [t("settings.general.restartMessage")];
+    if (sessions > 0) lines.push(t("settings.general.restartSessions", { sessions }));
+    if (tunnels > 0) lines.push(t("settings.general.restartTunnels", { tunnels }));
+    if (useSftpStore.getState().transferring) lines.push(t("settings.general.restartTransfer"));
+    useConfirmStore.getState().confirm({
+      title: t("settings.general.restartTitle", { version: latestVersion }),
+      message: lines.join("\n"),
+      confirmLabel: t("settings.general.restartNow"),
+      cancelLabel: t("settings.general.restartLater"),
+      isDanger: false,
+      // Not awaited: progress and errors are shown on this page.
+      onConfirm: () => void installUpdate(),
+    });
+  }
 
   return (
     <div className="space-y-5">
@@ -85,7 +120,23 @@ export function GeneralTab() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {hasUpdate && releaseUrl && (
+            {hasUpdate && canInstall && (
+              <button
+                onClick={installPhase === "ready" ? confirmRestart : downloadUpdate}
+                disabled={installPhase === "downloading" || installPhase === "installing"}
+                className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary)]/90 disabled:opacity-60 transition-colors cursor-pointer"
+              >
+                <ArrowUpCircle size={13} />
+                {installPhase === "idle" && t("settings.general.updateNow")}
+                {installPhase === "downloading" &&
+                  (downloadPercent === null
+                    ? t("settings.general.downloading")
+                    : t("settings.general.downloadingPercent", { percent: downloadPercent }))}
+                {installPhase === "ready" && t("settings.general.restartToUpdate")}
+                {installPhase === "installing" && t("settings.general.installing")}
+              </button>
+            )}
+            {hasUpdate && !canInstall && releaseUrl && (
               <button
                 onClick={() => openExternalUrl(releaseUrl)}
                 className="flex items-center gap-1.5 rounded-lg bg-[var(--primary)] px-3.5 py-2 text-xs font-semibold text-[var(--on-primary)] hover:bg-[var(--primary)]/90 transition-colors cursor-pointer"
@@ -96,7 +147,7 @@ export function GeneralTab() {
             )}
             <button
               onClick={() => checkForUpdates(true)}
-              disabled={isChecking}
+              disabled={isChecking || installPhase !== "idle"}
               className="flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-high)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--surface-highest)] disabled:opacity-50 transition-colors cursor-pointer"
             >
               <RotateCw size={13} className={isChecking ? "animate-spin text-[var(--primary)]" : ""} />
@@ -104,6 +155,28 @@ export function GeneralTab() {
             </button>
           </div>
         </div>
+
+        {hasUpdate && canInstall && (
+          <div className="space-y-2">
+            {installPhase === "downloading" && downloadPercent !== null && (
+              <div className="h-1 overflow-hidden rounded-full bg-[var(--surface-high)]">
+                <div className="h-full bg-[var(--primary)]" style={{ width: `${downloadPercent}%` }} />
+              </div>
+            )}
+            {installError && (
+              <p className="text-xs text-[var(--danger)] break-words">
+                {t("settings.general.updateFailed", { error: installError })}
+              </p>
+            )}
+            <button
+              onClick={() => openExternalUrl(releaseUrl)}
+              className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <ExternalLink size={12} />
+              {t("settings.general.viewRelease")}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ── Section 3: App Banner & Architecture ───────────────────────────── */}

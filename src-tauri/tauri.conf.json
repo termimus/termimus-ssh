@@ -57,5 +57,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "REPLACE_WITH_UPDATER_PUBLIC_KEY",
+      "requireSignedVersion": true,
+      "endpoints": [
+        "https://github.com/termimus/termimus-ssh/releases/latest/download/latest.json"
+      ]
+    }
   }
 }
