@@ -1,0 +1,53 @@
+name: Install scripts
+
+# Installs the latest published release for real, on each OS.
+on:
+  pull_request:
+    paths: ['install/install.*', '.github/workflows/installers.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: shellcheck install/install.sh
+      - name: Install, update, uninstall
+        run: |
+          sh install/install.sh
+          sh install/install.sh
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign -dv /Applications/Termimus.app/Contents/MacOS/termimus
+            /Applications/Termimus.app/Contents/MacOS/termimus & pid=$!
+            sleep 5
+            kill "$pid"
+          else
+            test -x /usr/bin/termimus
+          fi
+          sh install/install.sh --uninstall
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install, update, uninstall (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Termimus'
+          Get-Content -Raw install/install.ps1 | Invoke-Expression
+          Get-Content -Raw install/install.ps1 | Invoke-Expression
+          if (-not (Test-Path $key)) { throw 'not installed' }
+          $env:TERMIMUS_UNINSTALL = '1'
+          Get-Content -Raw install/install.ps1 | Invoke-Expression

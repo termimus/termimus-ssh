@@ -40,9 +40,27 @@ Prebuilt installers for every release are published automatically to the **[GitH
 
 | Platform | Installer | Notes |
 |---|---|---|
-| 🐧 Linux | `.deb` / `.AppImage` | Debian/Ubuntu package or portable AppImage (any distro) |
+| 🐧 Linux | `.deb` / `.rpm` / `.AppImage` | Debian/Ubuntu package, Fedora/openSUSE package, or portable AppImage. Needs glibc 2.35+ (Ubuntu 22.04, Debian 12 or later). `.rpm` and ARM64 builds start with the release after v0.10.0 |
 | 🍎 macOS | `.dmg` | Universal binary — runs natively on both Intel and Apple Silicon |
 | 🪟 Windows | `.msi` / `.exe` | MSI installer or NSIS setup executable |
+
+### Install with a script
+
+The script picks the right installer for your system and checks its SHA-256 digest before installing. Run it again to update.
+
+**Linux and macOS**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/termimus/termimus-ssh/main/install/install.sh | sh
+```
+
+**Windows** (PowerShell)
+
+```powershell
+irm https://raw.githubusercontent.com/termimus/termimus-ssh/main/install/install.ps1 | iex
+```
+
+To remove Termimus and keep your saved data, use `| sh -s -- --uninstall`, or set `$env:TERMIMUS_UNINSTALL = '1'` before the Windows command. `| sh -s -- --help` lists the other options.
 
 > Prefer to build from source, or want to contribute? See [Getting Started](#-getting-started) below.
 

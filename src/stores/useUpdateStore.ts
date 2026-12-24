@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { getVersion } from "@tauri-apps/api/app";
+import { api } from "../lib/api";
 
 interface UpdateState {
   currentVersion: string;
@@ -10,8 +11,17 @@ interface UpdateState {
   isChecking: boolean;
   lastChecked: number | null;
   error: string | null;
+  /** This copy of the app can download and install updates itself. */
+  canInstall: boolean;
+  installPhase: "idle" | "downloading" | "ready" | "installing";
+  /** Percent, or null while the size is unknown. */
+  downloadPercent: number | null;
+  installError: string | null;
   init: () => Promise<void>;
   checkForUpdates: (manual?: boolean) => Promise<boolean>;
+  downloadUpdate: () => Promise<void>;
+  /** Installs the downloaded update and restarts the app. */
+  installUpdate: () => Promise<void>;
 }
 
 function parseSemver(v: string): number[] {
@@ -39,8 +49,16 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
   isChecking: false,
   lastChecked: null,
   error: null,
+  canInstall: false,
+  installPhase: "idle",
+  downloadPercent: null,
+  installError: null,
 
   init: async () => {
+    api
+      .updateSupported()
+      .then((canInstall) => set({ canInstall }))
+      .catch(() => {}); // Outside Tauri: keep the browser download
     try {
       const ver = await getVersion();
       if (ver) {
@@ -135,6 +153,30 @@ export const useUpdateStore = create<UpdateState>((set, get) => ({
         error: "Failed to connect to update server.",
       });
       return false;
+    }
+  },
+
+  downloadUpdate: async () => {
+    if (get().installPhase !== "idle") return;
+    set({ installPhase: "downloading", downloadPercent: null, installError: null });
+    try {
+      const version = await api.updateDownload(({ downloaded, total }) => {
+        if (total) set({ downloadPercent: Math.min(100, Math.floor((downloaded / total) * 100)) });
+      });
+      set({ installPhase: "ready", latestVersion: version });
+    } catch (err) {
+      set({ installPhase: "idle", installError: String(err) });
+    }
+  },
+
+  installUpdate: async () => {
+    if (get().installPhase !== "ready") return;
+    set({ installPhase: "installing", installError: null });
+    try {
+      // On success the app restarts; false means the user cancelled.
+      if (!(await api.updateInstall())) set({ installPhase: "ready" });
+    } catch (err) {
+      set({ installPhase: "ready", installError: String(err) });
     }
   },
 }));

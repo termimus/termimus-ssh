@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 export interface Host {
   id: string;
@@ -609,4 +609,12 @@ export const api = {
   cancelAi: (requestId: string) => invoke<boolean>("ai_cancel", { requestId }),
   classifyAiCommand: (command: string) =>
     invoke<{ risk: AiRiskLevel; reasons: string[] }>("ai_classify_command", { command }),
+
+  // In-app updates
+  updateSupported: () => invoke<boolean>("update_supported"),
+  /** Downloads and verifies the latest release; resolves to its version. */
+  updateDownload: (onProgress: (progress: { downloaded: number; total: number | null }) => void) =>
+    invoke<string>("update_download", { onProgress: new Channel(onProgress) }),
+  /** Installs the download and restarts. False when the password prompt was dismissed. */
+  updateInstall: () => invoke<boolean>("update_install"),
 };
