@@ -34,8 +34,11 @@ pub fn disconnect_sessions(app: &AppHandle) {
 /// builds, builds repackaged by others, and a macOS app that runs from the
 /// disk image or from the read-only location macOS moves quarantined apps to.
 #[tauri::command]
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
 pub fn update_supported(app: AppHandle) -> bool {
     match bundle_type() {
+        // `Env::appimage` only exists on Linux.
+        #[cfg(target_os = "linux")]
         Some(BundleType::AppImage) => app.env().appimage.is_some(),
         Some(BundleType::App) => std::env::current_exe()
             .is_ok_and(|exe| is_replaceable_mac_app(&exe.to_string_lossy())),
