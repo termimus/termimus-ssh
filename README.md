@@ -261,7 +261,7 @@ Termimus enforces defense-in-depth principles:
 | **Key Derivation** | Argon2id | 16-byte random salt, high-memory cost derivation for master password. |
 | **Data Encryption** | AES-256-GCM | Authenticated symmetric cipher with unique 12-byte nonces generated per item via OS RNG (`OsRng`). |
 | **Host Key Integrity** | TOFU / SHA-256 | Strict fingerprint validation on every connection; mismatches abort immediately to prevent MITM attacks. |
-| **Memory Hygiene** | Zeroization | Derived keys stored in memory are zeroized on vault lock using `zeroize`. |
+| **Memory Hygiene** | Zeroization | While the vault is unlocked, its key is kept out of swap where the system allows it. It is zeroized on vault lock. |
 | **OS Keyring** | System Keyring | Derived key is securely delegated to KWallet, GNOME Secret Service, macOS Keychain, or Windows Credential Manager. |
 | **Blind Sync** | E2EE Envelope | Server accepts only version 2 encrypted bundles; zero plaintext leakage. |
 | **AI Copilot Privacy** | Redaction + Vault | Private keys, tokens, and passwords are stripped from terminal context before it reaches the AI provider; provider API keys are stored as AES-256-GCM vault credentials. |
