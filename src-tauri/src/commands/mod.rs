@@ -13,6 +13,7 @@ use std::path::Path;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
 pub struct AppState {
     pub db: Arc<Database>,
@@ -57,7 +58,7 @@ pub fn vault_setup(state: State<AppState>, password: String) -> Result<(), Strin
         .set_vault_meta("salt", &salt)
         .map_err(|e| e.to_string())?;
 
-    state.vault.set_key(key);
+    state.vault.set_key(&key);
     let (ciphertext, nonce) = state.vault.encrypt(VaultManager::verification_payload())?;
     state
         .db
@@ -92,7 +93,7 @@ pub fn vault_unlock(state: State<AppState>, password: String) -> Result<bool, St
         .ok_or_else(|| "Corrupted vault state: nonce missing".to_string())?;
 
     let key = VaultManager::derive_key(&password, &salt)?;
-    state.vault.set_key(key);
+    state.vault.set_key(&key);
 
     match state.vault.decrypt(&verifier_ct, &verifier_nonce) {
         Ok(decrypted) if decrypted == VaultManager::verification_payload() => Ok(true),
@@ -138,7 +139,7 @@ pub(crate) fn unlock_from_keyring_internal(state: &AppState) -> Result<bool, Str
         .map_err(|e| format!("Keyring init failed: {e}"))?;
 
     let hex_key = match entry.get_password() {
-        Ok(k) => k,
+        Ok(k) => Zeroizing::new(k),
         Err(keyring::Error::NoEntry) => return Ok(false),
         Err(e) => return Err(format!("Keyring read failed: {e}")),
     };
@@ -147,7 +148,7 @@ pub(crate) fn unlock_from_keyring_internal(state: &AppState) -> Result<bool, Str
     if hex_key.len() != 64 {
         return Err("Keyring entry is corrupted (unexpected length).".to_string());
     }
-    let mut key_bytes = [0u8; 32];
+    let mut key_bytes = Zeroizing::new([0u8; 32]);
     for (i, chunk) in hex_key.as_bytes().chunks(2).enumerate() {
         let byte_str = std::str::from_utf8(chunk).map_err(|_| "Invalid hex in keyring".to_string())?;
         key_bytes[i] = u8::from_str_radix(byte_str, 16)
@@ -155,7 +156,7 @@ pub(crate) fn unlock_from_keyring_internal(state: &AppState) -> Result<bool, Str
     }
 
     // Verify the key is correct against the stored verifier before trusting it.
-    state.vault.set_key(key_bytes);
+    state.vault.set_key(&key_bytes);
     let verifier_ct = state
         .db
         .get_vault_meta("verifier_ciphertext")
@@ -192,7 +193,7 @@ pub fn vault_keyring_unlock(state: State<AppState>) -> Result<bool, String> {
 pub fn vault_keyring_has_key() -> Result<bool, String> {
     let entry = KeyringEntry::new(KEYRING_SERVICE, KEYRING_USER)
         .map_err(|e| format!("Keyring init failed: {e}"))?;
-    match entry.get_password() {
+    match entry.get_password().map(Zeroizing::new) {
         Ok(_) => Ok(true),
         Err(keyring::Error::NoEntry) => Ok(false),
         Err(e) => Err(format!("Keyring read failed: {e}")),
@@ -346,7 +347,7 @@ pub fn vault_change_password(
         .map_err(|e| e.to_string())?;
 
     // 6. Update in-memory vault key so ongoing operations remain unlocked.
-    state.vault.set_key(new_key);
+    state.vault.set_key(&new_key);
 
     // 7. Clear stale keyring entry so user must re-enable with new key.
     let _ = vault_keyring_clear();
@@ -2749,7 +2750,7 @@ mod sync_vault_tests {
     /// Same steps as the `vault_setup` command; returns the derived key.
     fn setup_vault(db: &Database, password: &str) -> [u8; 32] {
         let salt = VaultManager::generate_salt();
-        let key = VaultManager::derive_key(password, &salt).unwrap();
+        let key = *VaultManager::derive_key(password, &salt).unwrap();
         let (ct, nonce) = VaultManager::encrypt_with_key(&key, VaultManager::verification_payload()).unwrap();
         db.set_vault_meta("salt", &salt).unwrap();
         db.set_vault_meta("verifier_ciphertext", &ct).unwrap();
@@ -2760,14 +2761,14 @@ mod sync_vault_tests {
     /// Same steps as the `vault_unlock` command: derive from the stored salt.
     fn unlock(db: &Database, password: &str) -> [u8; 32] {
         let salt = db.get_vault_meta("salt").unwrap().unwrap();
-        VaultManager::derive_key(password, &salt).unwrap()
+        *VaultManager::derive_key(password, &salt).unwrap()
     }
 
     /// Same steps as `vault_change_password`: fresh salt, re-encrypt every
     /// credential with a bumped `updated_at`, commit atomically.
     fn change_password(db: &Database, old_key: &[u8; 32], new_password: &str) -> [u8; 32] {
         let new_salt = VaultManager::generate_salt();
-        let new_key = VaultManager::derive_key(new_password, &new_salt).unwrap();
+        let new_key = *VaultManager::derive_key(new_password, &new_salt).unwrap();
         let mut updated = Vec::new();
         for mut cred in db.list_credentials().unwrap() {
             let plain = VaultManager::decrypt_with_key(old_key, &cred.ciphertext, &cred.nonce).unwrap();
