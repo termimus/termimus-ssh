@@ -34,6 +34,7 @@ rand_10 = { package = "rand", version = "0.10" }
 chrono = { version = "0.4", features = ["serde"] }
 dirs = "6"
 zeroize = { version = "1", features = ["derive"] }
+memsafe = { version = "1.1.0", features = ["type-state"] }
 keyring = { version = "4", features = ["default"] }
 russh-sftp = "3.0.1"
 anyhow = "1.0.104"

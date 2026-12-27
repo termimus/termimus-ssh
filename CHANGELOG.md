@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Vault key kept out of swap** — while the vault is unlocked, its key is held
+  in memory that the system does not write to swap or the page file. If the
+  system refuses, the vault still unlocks and works as before. (#123, closes #120)
+
 ## [0.11.0] - 2026-12-26
 
 ### Added
